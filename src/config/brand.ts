@@ -1,0 +1,15 @@
+/**
+ * Satu tempat untuk identitas produk.
+ * Ganti nilai di sini kalau kamu memakai nama, surel, atau domain lain —
+ * seluruh halaman, manifest, dan surel masukan membaca dari objek ini.
+ */
+export const BRAND = {
+  name: 'Posea',
+  tagline: 'Photobooth online, hasilnya siap dicetak.',
+  description:
+    'Pilih frame editorial, jepret sampai empat pose, lalu unduh PNG, lembar 4×6, atau GIF. Semua foto diproses di perangkatmu.',
+  /** Alamat surel untuk formulir masukan (dibuka lewat aplikasi surel pengguna). */
+  contactEmail: 'halo@posea.app',
+  demoCredit: 'Foto demo: Pexels',
+  updatedLabel: 'Desember 2026',
+} as const;

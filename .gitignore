@@ -1,0 +1,19 @@
+# Dependensi
+node_modules/
+
+# Hasil build
+dist/
+dev-dist/
+.vite/
+*.tsbuildinfo
+
+# Berkas lokal & rahasia
+.env
+.env.*
+*.local
+
+# Log & sistem
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

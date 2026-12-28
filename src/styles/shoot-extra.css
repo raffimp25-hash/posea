@@ -1,0 +1,218 @@
+/* ==========================================================================
+   Shoot extras — mirror, sound, camera switch, manual mode, face effects,
+   and the native-camera fallback. Built on the tokens in tokens.css so the
+   page keeps the same porcelain / clay look as the rest of Posea.
+   ========================================================================== */
+
+/* Face-effect overlay canvas: sits exactly over the video, below the HUD. */
+.camera-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+/* ---------- camera toolbar under the preview ---------- */
+.camera-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.camera-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.camera-tool.chip {
+  min-height: 42px;
+  padding: 0 16px;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.camera-tool.chip svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.camera-tools-note {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: right;
+}
+
+.camera-tool.chip:disabled,
+.fx-chip.chip:disabled {
+  opacity: 0.55;
+  transform: none;
+  cursor: not-allowed;
+}
+
+.camera-tool.chip:disabled:hover,
+.fx-chip.chip:disabled:hover {
+  transform: none;
+}
+
+/* ---------- face effects panel ---------- */
+.fx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 24px;
+  background: rgba(238, 240, 243, 0.72);
+  box-shadow: var(--shadow-inset);
+}
+
+.fx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.fx-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  color: var(--ink-soft);
+}
+
+.fx-title svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.fx-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 18px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.fx-status .spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+.fx-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 12px;
+  margin: -2px -2px -8px;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fx-chip.chip {
+  flex: none;
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+  scroll-snap-align: start;
+}
+
+.fx-note.status-note {
+  font-size: 14px;
+}
+
+/* ---------- auto / manual shot mode ---------- */
+.shoot-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.shoot-mode .segmented {
+  flex: none;
+}
+
+.segmented button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.shoot-mode-hint {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* ---------- native camera fallback feedback ---------- */
+.camera-error-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 52ch;
+}
+
+.camera-error-feedback:empty {
+  display: none;
+}
+
+.camera-error-feedback .status-note {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  text-align: left;
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 640px) {
+  .camera-tools-note {
+    flex-basis: 100%;
+    text-align: left;
+  }
+}
+
+@media (max-width: 360px) {
+  .camera-tool.chip {
+    padding: 0 13px;
+  }
+
+  .fx-panel {
+    padding: 12px 12px;
+    border-radius: 20px;
+  }
+
+  .fx-chip.chip {
+    padding: 0 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-fx-canvas {
+    transition: none;
+  }
+}

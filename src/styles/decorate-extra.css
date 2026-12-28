@@ -1,0 +1,295 @@
+/* ==========================================================================
+   Posea · Decorate extras
+   Catatan tab, date/logo stamp toggles, pose order grid, song cover upload.
+   Mirrors the Editorial White clay tokens from tokens.css / app.css:
+   porcelain surfaces, cool soft shadows, restrained rose / sage / champagne.
+   ========================================================================== */
+
+/* ---------- three-tab switcher ---------- */
+.decorate-panel .decorate-tabs {
+  display: flex;
+}
+.decorate-panel .decorate-tabs button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 12px;
+}
+.decorate-panel .decorate-tabs button svg {
+  flex: none;
+}
+
+@media (max-width: 420px) {
+  .decorate-panel .decorate-tabs button {
+    gap: 0;
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .decorate-panel .decorate-tabs button svg {
+    display: none;
+  }
+}
+
+/* ---------- Catatan panel: blocks separated by hairlines ---------- */
+.deco-catatan {
+  gap: 22px;
+}
+.deco-catatan .deco-block + .deco-block {
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- idea chips (captions + songs) ---------- */
+.deco-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.deco-ideas .chip {
+  justify-content: flex-start;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 15px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+  font-size: 14px;
+  font-weight: 600;
+}
+.deco-ideas .chip:hover {
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .deco-ideas .chip:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.deco-add-caption {
+  align-self: flex-start;
+  min-height: 46px;
+}
+
+/* ---------- status notes inside panel blocks ---------- */
+.deco-note {
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.deco-note svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+}
+.deco-note.is-error,
+.status-note.is-error.deco-note {
+  color: #7c3833;
+}
+
+/* ---------- Tanggal & logo stamp toggles ---------- */
+.deco-stamp-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.deco-stamp-toggles .chip {
+  min-height: 46px;
+  padding: 0 16px;
+  font-size: 14.5px;
+}
+.deco-stamp-toggles .chip svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.deco-stamp-toggles .chip:hover {
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .deco-stamp-toggles .chip:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* ---------- Urutan foto ---------- */
+.deco-order-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.deco-order-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 6px 8px;
+  border-radius: 18px;
+  color: var(--ink-soft);
+  background: linear-gradient(160deg, #ffffff 0%, #eef0f3 100%);
+  box-shadow: var(--shadow-clay-sm);
+  transition:
+    transform 0.2s var(--ease),
+    box-shadow 0.2s var(--ease),
+    background 0.2s var(--ease);
+}
+.deco-order-btn[aria-pressed='true'] {
+  background: #ffffff;
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    0 14px 24px -18px rgba(31, 36, 41, 0.45);
+}
+.deco-order-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.deco-order-btn:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 18px;
+}
+.deco-order-btn:hover:not(:disabled) {
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .deco-order-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    background: #ffffff;
+  }
+}
+.deco-order-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: var(--shadow-inset);
+}
+.deco-order-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #e9ecf0;
+  box-shadow: var(--shadow-inset);
+  color: var(--muted);
+}
+.deco-order-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.deco-order-thumb svg {
+  width: 20px;
+  height: 20px;
+}
+.deco-order-label {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.deco-order-btn[aria-pressed='true'] .deco-order-label {
+  color: var(--ink);
+}
+
+/* ---------- Permintaan lagu ---------- */
+.deco-song-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 420px) {
+  .deco-song-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.deco-song-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.deco-song-ideas .chip {
+  flex: 1 1 210px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 2px 7px;
+  min-height: 44px;
+  padding: 9px 14px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+  font-size: 14px;
+}
+.deco-song-idea-title {
+  font-weight: 650;
+}
+.deco-song-idea-artist {
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+.deco-song-ideas .chip[aria-pressed='true'] .deco-song-idea-artist {
+  opacity: 0.84;
+}
+
+/* ---------- Sampul lagu ---------- */
+.deco-cover-field {
+  gap: 9px;
+}
+.deco-cover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.deco-cover-thumb {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #eef0f3;
+  box-shadow:
+    var(--shadow-clay-sm),
+    0 0 0 1px var(--line);
+}
+.deco-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.deco-cover-actions .btn {
+  --btn-h: 44px;
+  padding-inline: 18px;
+  font-size: 14.5px;
+}
+.deco-cover-actions .deco-cover-remove {
+  color: #8a3b36;
+}
+.deco-cover-actions .deco-cover-remove:hover:not(:disabled) {
+  background: rgba(138, 59, 54, 0.08);
+  transform: none;
+}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .deco-ideas .chip,
+  .deco-stamp-toggles .chip,
+  .deco-order-btn {
+    transition: none;
+  }
+  .deco-ideas .chip:hover,
+  .deco-stamp-toggles .chip:hover,
+  .deco-order-btn:hover:not(:disabled) {
+    transform: none;
+  }
+  .deco-order-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

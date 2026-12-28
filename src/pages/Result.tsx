@@ -1,0 +1,688 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { toast } from 'sonner';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  Film,
+  ImagePlus,
+  Info,
+  Lock,
+  Printer,
+  RefreshCw,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { FlowEmpty } from '../components/FlowEmpty';
+import { usePageTitle } from '../components/Logo';
+import { EASE_OUT, springSnappy } from '../components/Motion';
+import { celebrate } from '../lib/celebrate';
+import {
+  SHEET_HEIGHT,
+  SHEET_WIDTH,
+  buildGif,
+  buildSheetBlob,
+  canShareFiles,
+  canvasToBlob,
+  exportWidthFor,
+  makeHistoryThumb,
+  renderFinal,
+  requestSaveTarget,
+  safeFilename,
+  saveWithTarget,
+  shareFile,
+  type ExportBase,
+} from '../features/export/exporters';
+import { FRAME_MAP } from '../features/frames/frames';
+import { saveHistory } from '../features/history/db';
+import { resolveFrameId, resolveLayout, useSession } from '../store/session';
+
+const SHEET_GIF_NOTE = 'GIF memuat seluruh pose bergantian dengan transisi lembut. Stiker dan teks tidak disertakan di GIF.';
+/** Avoids duplicate history rows when the same result is rendered again (also tames StrictMode). */
+let lastSavedSignature = '';
+
+function hashString(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function tanggalBerkas(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}${m}${day}`;
+}
+
+export default function Result() {
+  usePageTitle('Hasil');
+  const navigate = useNavigate();
+
+  const layoutChoice = useSession((s) => s.layoutId);
+  const frameId = useSession((s) => s.frameId);
+  const paletteId = useSession((s) => s.paletteId);
+  const title = useSession((s) => s.title);
+  const filterId = useSession((s) => s.filterId);
+  const songTitle = useSession((s) => s.songTitle);
+  const songArtist = useSession((s) => s.songArtist);
+  const songCover = useSession((s) => s.songCover);
+  const customFrame = useSession((s) => s.customFrame);
+  const photos = useSession((s) => s.photos);
+  const layers = useSession((s) => s.layers);
+  const resultName = useSession((s) => s.resultName);
+  const setResultName = useSession((s) => s.setResultName);
+  const clearPhotos = useSession((s) => s.clearPhotos);
+
+  const layout = useMemo(() => resolveLayout({ layoutId: layoutChoice, customFrame }), [layoutChoice, customFrame]);
+  const resolvedFrame = resolveFrameId({ layoutId: layoutChoice, frameId });
+  const frame = FRAME_MAP[frameId] ?? FRAME_MAP['pita-klasik'];
+  const frameName = layout.id === 'custom' ? customFrame?.name ?? 'Frame sendiri' : frame.name;
+  const poses = layout.poses;
+  const slotPhotos = useMemo(
+    () => Array.from({ length: poses }, (_, i) => photos[i] ?? ''),
+    [photos, poses],
+  );
+  const readyCount = slotPhotos.filter(Boolean).length;
+  const canRender = photos.length > 0 && readyCount === poses && slotPhotos.length === poses;
+
+  const defaultName = useMemo(() => `posea-${layout.id === 'custom' ? 'frame-sendiri' : frame.id}-${tanggalBerkas(new Date())}`, [frame.id, layout.id]);
+  const fileName = useMemo(() => safeFilename(resultName.trim() || defaultName, 'posea'), [defaultName, resultName]);
+  const exportW = useMemo(() => exportWidthFor(layout), [layout]);
+  const exportH = useMemo(() => Math.round((exportW * layout.height) / layout.width), [exportW, layout]);
+
+  const base = useMemo<ExportBase>(
+    () => ({
+      layout,
+      frameId: resolvedFrame,
+      paletteId,
+      title,
+      filterId,
+      song: { title: songTitle, artist: songArtist },
+      songCover,
+      photos: slotPhotos,
+      layers,
+      customFrame: layout.id === 'custom' ? customFrame : null,
+    }),
+    [
+      customFrame,
+      filterId,
+      layout,
+      layers,
+      paletteId,
+      resolvedFrame,
+      slotPhotos,
+      songArtist,
+      songCover,
+      songTitle,
+      title,
+    ],
+  );
+
+  const [finalCanvas, setFinalCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [rendering, setRendering] = useState(true);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [pngBlob, setPngBlob] = useState<Blob | null>(null);
+  const [shareSupported, setShareSupported] = useState(false);
+  const [busy, setBusy] = useState<'png' | 'sheet' | 'gif' | null>(null);
+  const [status, setStatus] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  const [gifInfo, setGifInfo] = useState<{
+    url: string;
+    blob: Blob;
+    width: number;
+    height: number;
+    frames: number;
+    holdMs: number;
+  } | null>(null);
+  const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
+  const [historyNote, setHistoryNote] = useState<string | null>(null);
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const gifAbortRef = useRef<AbortController | null>(null);
+  const gifUrlRef = useRef<string | null>(null);
+
+  // Render the full-resolution artwork once per input change.
+  useEffect(() => {
+    if (!canRender) return;
+    let cancelled = false;
+    setRendering(true);
+    setRenderError(null);
+    setFinalCanvas(null);
+    setPngBlob(null);
+    setShareSupported(false);
+    setHistoryNote(null);
+    setGifInfo(null);
+    if (gifUrlRef.current) {
+      URL.revokeObjectURL(gifUrlRef.current);
+      gifUrlRef.current = null;
+    }
+
+    (async () => {
+      try {
+        const canvas = await renderFinal(base);
+        if (cancelled) return;
+        setFinalCanvas(canvas);
+        setRendering(false);
+
+        let blob: Blob | null = null;
+        try {
+          blob = await canvasToBlob(canvas, 'image/png');
+        } catch {
+          blob = null;
+        }
+        if (cancelled) return;
+        if (blob) {
+          setPngBlob(blob);
+          try {
+            setShareSupported(canShareFiles(new File([blob], 'posea.png', { type: 'image/png' })));
+          } catch {
+            setShareSupported(false);
+          }
+        }
+
+        // Save one small preview into on-device history; identical consecutive renders are skipped.
+        try {
+          const thumb = await makeHistoryThumb(canvas, 640);
+          if (cancelled) return;
+          const signature = `${hashString(thumb.dataUrl)}|${hashString(JSON.stringify(base.layers))}|${base.title}|${base.frameId}|${base.paletteId}|${base.filterId}`;
+          if (signature !== lastSavedSignature) {
+            const state = useSession.getState();
+            const savedName = (state.resultName.trim() || defaultName).slice(0, 60);
+            await saveHistory({
+              id: `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+              name: savedName,
+              createdAt: Date.now(),
+              frameName,
+              layoutName: layout.name,
+              dataUrl: thumb.dataUrl,
+              width: thumb.width,
+              height: thumb.height,
+              poses,
+            });
+            lastSavedSignature = signature;
+            if (!cancelled) setHistoryNote('Pratinjau hasil otomatis tersimpan di riwayat perangkat ini.');
+          } else if (!cancelled) {
+            setHistoryNote('Hasil ini sudah tersimpan di riwayat perangkat.');
+          }
+        } catch {
+          if (!cancelled) setHistoryNote('Riwayat tidak bisa disimpan di peramban ini (mungkin mode privat). Unduhan tetap bekerja.');
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setRendering(false);
+        setRenderError(err instanceof Error ? err.message : 'Hasil gagal digambar. Coba kembali ke editor lalu buka lagi.');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canRender, base, defaultName, frameName, layout.id, poses]);
+
+  // Abort GIF work and release preview URLs on unmount.
+  useEffect(
+    () => () => {
+      gifAbortRef.current?.abort();
+      if (gifUrlRef.current) URL.revokeObjectURL(gifUrlRef.current);
+    },
+    [],
+  );
+
+  // Mount the final canvas (CSS scales it down for display; the pixels stay full resolution).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (!finalCanvas) {
+      host.replaceChildren();
+      return;
+    }
+    finalCanvas.className = 'result-canvas';
+    finalCanvas.setAttribute('role', 'img');
+    finalCanvas.setAttribute(
+      'aria-label',
+      `Hasil akhir ${frameName} berukuran ${finalCanvas.width} kali ${finalCanvas.height} piksel`,
+    );
+    host.replaceChildren(finalCanvas);
+    return () => {
+      if (finalCanvas.parentElement === host) host.removeChild(finalCanvas);
+    };
+  }, [finalCanvas, frameName]);
+
+  if (photos.length === 0) {
+    return (
+      <FlowEmpty
+        title="Belum ada hasil untuk ditampilkan"
+        body="Hasil jadi setelah kamu memilih bingkai dan mengisi semua pose. Mulai dari studio atau ambil foto dari galeri."
+      >
+        <Link to="/setup" className="btn btn-primary btn-lg">
+          Mulai dari studio
+        </Link>
+        <Link to="/shoot?mode=galeri" className="btn btn-secondary btn-lg">
+          <ImagePlus aria-hidden="true" /> Pakai foto galeri
+        </Link>
+      </FlowEmpty>
+    );
+  }
+
+  if (!canRender) {
+    const missing = poses - readyCount;
+    return (
+      <FlowEmpty
+        title="Hasil belum lengkap"
+        body={`Masih ada ${missing} pose kosong di bingkai ${layout.name}. Lengkapi dulu supaya tidak ada bagian yang berlubang.`}
+      >
+        <Link to="/shoot?fill=1" className="btn btn-primary btn-lg">
+          Lengkapi jepretan
+        </Link>
+        <Link to="/shoot?mode=galeri&fill=1" className="btn btn-secondary btn-lg">
+          <ImagePlus aria-hidden="true" /> Lengkapi dari galeri
+        </Link>
+        <Link to="/review" className="btn btn-secondary btn-lg">
+          <ArrowLeft aria-hidden="true" /> Kembali periksa
+        </Link>
+      </FlowEmpty>
+    );
+  }
+
+  const ensurePngBlob = async (): Promise<Blob> => {
+    if (pngBlob) return pngBlob;
+    if (!finalCanvas) throw new Error('Hasil belum selesai digambar. Tunggu sebentar lalu coba lagi.');
+    const blob = await canvasToBlob(finalCanvas, 'image/png');
+    setPngBlob(blob);
+    return blob;
+  };
+
+  const savedVerb = (kind: 'picker' | 'anchor') => (kind === 'picker' ? 'disimpan' : 'diunduh');
+
+  const downloadPng = async () => {
+    if (busy || !finalCanvas) return;
+    const filename = `${fileName}.png`;
+    setBusy('png');
+    setStatus(null);
+    try {
+      const target = await requestSaveTarget(filename, 'Gambar PNG', 'image/png', '.png');
+      if (target.kind === 'cancelled') {
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. PNG belum disimpan.' });
+        return;
+      }
+      const blob = await ensurePngBlob();
+      await saveWithTarget(blob, filename, target);
+      setStatus({
+        tone: 'ok',
+        text: `PNG ${savedVerb(target.kind)} sebagai ${filename} (${finalCanvas.width}×${finalCanvas.height} px).`,
+      });
+      toast.success(target.kind === 'picker' ? 'PNG disimpan' : 'PNG diunduh', { description: filename });
+      celebrate({ origin: { x: 0.28, y: 0.6 } });
+    } catch (err) {
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'PNG gagal dibuat. Coba lagi.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadSheet = async () => {
+    if (busy) return;
+    const filename = `${fileName}-4x6.png`;
+    setBusy('sheet');
+    setStatus(null);
+    try {
+      const target = await requestSaveTarget(filename, 'Lembar cetak 4×6', 'image/png', '.png');
+      if (target.kind === 'cancelled') {
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Lembar 4×6 belum disimpan.' });
+        return;
+      }
+      const { blob } = await buildSheetBlob(base);
+      await saveWithTarget(blob, filename, target);
+      setStatus({
+        tone: 'ok',
+        text: `Lembar 4×6 ${savedVerb(target.kind)} sebagai ${filename} (${SHEET_WIDTH}×${SHEET_HEIGHT} px, dua salinan dengan garis potong).`,
+      });
+      toast.success('Lembar 4×6 siap cetak', { description: `${filename} · ${SHEET_WIDTH}×${SHEET_HEIGHT} px` });
+      celebrate({ origin: { x: 0.28, y: 0.6 } });
+    } catch (err) {
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'Lembar 4×6 gagal dibuat. Coba lagi.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const createGif = async () => {
+    if (busy) return;
+    const filename = `${fileName}.gif`;
+    setBusy('gif');
+    setStatus(null);
+    const controller = new AbortController();
+    gifAbortRef.current = controller;
+    try {
+      const target = await requestSaveTarget(filename, 'GIF animasi', 'image/gif', '.gif');
+      if (target.kind === 'cancelled') {
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Belum ada GIF yang dibuat.' });
+        return;
+      }
+      setGifProgress({ done: 0, total: poses * 4 });
+      const result = await buildGif(base, {
+        signal: controller.signal,
+        onProgress: (done, total) => setGifProgress({ done, total }),
+      });
+      if (gifUrlRef.current) URL.revokeObjectURL(gifUrlRef.current);
+      const url = URL.createObjectURL(result.blob);
+      gifUrlRef.current = url;
+      setGifInfo({ url, blob: result.blob, width: result.width, height: result.height, frames: result.frames, holdMs: result.holdMs });
+      await saveWithTarget(result.blob, filename, target);
+      setStatus({
+        tone: 'ok',
+        text: `GIF siap dan ${savedVerb(target.kind)} sebagai ${filename} (${result.width}×${result.height} px, ${result.frames} frame, ${Math.round(result.blob.size / 1024)} KB).`,
+      });
+      toast.success('GIF siap', { description: `${result.width}×${result.height} px · ${result.frames} frame · ${Math.round(result.blob.size / 1024)} KB` });
+      celebrate({ origin: { x: 0.28, y: 0.6 } });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        setStatus({ tone: 'info', text: 'Pembuatan GIF dibatalkan. Foto dan hiasanmu tetap utuh.' });
+      } else {
+        setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'GIF gagal dibuat. Coba lagi.' });
+      }
+    } finally {
+      gifAbortRef.current = null;
+      setBusy(null);
+      setGifProgress(null);
+    }
+  };
+
+  const cancelGif = () => {
+    gifAbortRef.current?.abort();
+  };
+
+  const downloadGifAgain = async () => {
+    if (!gifInfo || busy) return;
+    const filename = `${fileName}.gif`;
+    setBusy('gif');
+    setStatus(null);
+    try {
+      const target = await requestSaveTarget(filename, 'GIF animasi', 'image/gif', '.gif');
+      if (target.kind === 'cancelled') {
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. GIF tidak jadi disimpan ulang.' });
+        return;
+      }
+      await saveWithTarget(gifInfo.blob, filename, target);
+      setStatus({ tone: 'ok', text: `GIF ${savedVerb(target.kind)} lagi sebagai ${filename}.` });
+      toast.success('GIF tersimpan lagi', { description: filename });
+    } catch (err) {
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'GIF gagal disimpan ulang. Coba lagi.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const shareResult = async () => {
+    if (busy || !finalCanvas) return;
+    setBusy('png');
+    setStatus(null);
+    try {
+      const blob = await ensurePngBlob();
+      const file = new File([blob], `${fileName}.png`, { type: 'image/png' });
+      if (!canShareFiles(file)) {
+        setStatus({
+          tone: 'info',
+          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh PNG lalu bagikan dari galeri perangkatmu.',
+        });
+        return;
+      }
+      const outcome = await shareFile(file, 'Hasil Posea', 'Hasil photobooth dari Posea.');
+      setStatus({
+        tone: 'ok',
+        text: outcome === 'shared' ? 'Menu berbagi selesai dipakai.' : 'Berbagi dibatalkan. Berkas tidak dikirim ke mana pun.',
+      });
+    } catch (err) {
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'Berbagi gagal dimulai.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const startNewSession = () => {
+    clearPhotos();
+    navigate('/setup');
+  };
+
+  const gifPercent =
+    gifProgress && gifProgress.total > 0 ? Math.min(100, Math.round((gifProgress.done / gifProgress.total) * 100)) : 0;
+
+  return (
+    <div className="result-page">
+      <header className="page-head">
+        <h1>
+          Hasilmu <em>sudah siap.</em>
+        </h1>
+        <p>
+          {frameName} · {layout.name} · {exportW}×{exportH} px. Periksa sekali lagi, lalu unduh sesuai kebutuhan.
+        </p>
+      </header>
+
+      <div className="result-grid">
+        <motion.section
+          className="result-stage-col"
+          aria-label="Pratinjau hasil akhir"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: EASE_OUT }}
+        >
+          <div className="result-stage-sticky">
+            <div className="clay result-frame">
+              <div className="result-tray clay-inset">
+                {rendering && (
+                  <div className="result-loading" role="status">
+                    <span className="spinner" aria-hidden="true" /> Menggambar hasil resolusi penuh…
+                  </div>
+                )}
+                {renderError && (
+                  <div className="result-error" role="alert">
+                    <Info aria-hidden="true" />
+                    <p>{renderError}</p>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.location.reload()}>
+                      <RefreshCw aria-hidden="true" /> Muat ulang halaman
+                    </button>
+                  </div>
+                )}
+                <div ref={hostRef} className={`result-canvas-host${finalCanvas ? ' is-ready' : ''}`} />
+              </div>
+            </div>
+            <div className="result-stage-links">
+              <Link to="/decorate" className="btn btn-secondary">
+                <ArrowLeft aria-hidden="true" /> Kembali edit
+              </Link>
+              <button type="button" className="btn btn-quiet" onClick={startNewSession}>
+                <Sparkles aria-hidden="true" /> Mulai sesi baru
+              </button>
+            </div>
+            <p className="result-print-note">
+              <Printer aria-hidden="true" /> Untuk cetak, pakai lembar 4×6 dan cetak pada kertas foto 10×15 cm tanpa skala
+              tambahan.
+            </p>
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="result-panel clay"
+          aria-label="Unduh dan bagikan hasil"
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.08 }}
+        >
+          <div className="result-panel-head">
+            <h2>Simpan berkasmu</h2>
+            <p>Semua berkas dibuat di perangkat ini. Tidak ada yang diunggah ke server.</p>
+          </div>
+
+          <div className="field result-filename">
+            <label className="field-label" htmlFor="result-filename">
+              Nama berkas
+            </label>
+            <div className="filename-input">
+              <input
+                id="result-filename"
+                className="input"
+                value={resultName}
+                maxLength={48}
+                onChange={(e) => setResultName(e.target.value)}
+                placeholder={defaultName}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span className="filename-ext mono" aria-hidden="true">
+                .png
+              </span>
+            </div>
+            <p className="field-hint">
+              Dipakai untuk semua unduhan: <span className="mono">{fileName}.png</span>,{' '}
+              <span className="mono">{fileName}-4x6.png</span>, dan <span className="mono">{fileName}.gif</span>. Spasi
+              dan simbol diganti tanda hubung.
+            </p>
+          </div>
+
+          <div className="result-primary-row">
+            <motion.button
+              type="button"
+              className="btn btn-primary btn-lg result-main-btn"
+              onClick={downloadPng}
+              disabled={busy !== null || !finalCanvas}
+              whileHover={busy === null && finalCanvas ? { y: -2 } : undefined}
+              whileTap={busy === null && finalCanvas ? { y: 1, scale: 0.985 } : undefined}
+              transition={springSnappy}
+            >
+              {busy === 'png' ? <span className="spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
+              {busy === 'png' ? 'Menyiapkan PNG…' : 'Unduh PNG'}
+            </motion.button>
+            <span className="result-spec mono">
+              PNG · {exportW}×{exportH} px
+            </span>
+          </div>
+
+          <div className="result-secondary-row">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={downloadSheet}
+              disabled={busy !== null || !finalCanvas}
+            >
+              {busy === 'sheet' ? <span className="spinner" aria-hidden="true" /> : <Printer aria-hidden="true" />}
+              {busy === 'sheet' ? 'Menyusun lembar…' : 'Unduh 4×6'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={createGif}
+              disabled={busy !== null || !finalCanvas || gifInfo !== null}
+            >
+              {busy === 'gif' ? <span className="spinner" aria-hidden="true" /> : <Film aria-hidden="true" />}
+              {busy === 'gif' ? 'Membuat GIF…' : gifInfo ? 'GIF sudah dibuat' : 'Buat GIF'}
+            </button>
+          </div>
+          <p className="field-hint result-specs">
+            Lembar 4×6 berukuran tepat {SHEET_WIDTH}×{SHEET_HEIGHT} px berisi dua salinan dan garis potong di tengah. GIF
+            berukuran maksimal 420 px dengan 11 fps.
+          </p>
+
+          {busy === 'gif' && gifProgress && (
+            <div className="gif-progress" role="group" aria-label="Kemajuan pembuatan GIF">
+              <div className="gif-progress-head">
+                <span>
+                  <strong>Membuat GIF…</strong> {gifPercent}% ({gifProgress.done}/{gifProgress.total} tahap)
+                </span>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={cancelGif}>
+                  <X aria-hidden="true" /> Batalkan
+                </button>
+              </div>
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={gifPercent}
+                aria-label="Kemajuan pembuatan GIF"
+              >
+                <motion.span
+                  className="progress-fill"
+                  initial={false}
+                  animate={{ width: `${gifPercent}%` }}
+                  transition={{ duration: 0.28, ease: 'easeOut' }}
+                />
+              </div>
+              <p className="field-hint">Setiap pose digambar dan dikodekan di Web Worker. Kamu bisa membatalkan kapan saja.</p>
+            </div>
+          )}
+
+          {gifInfo && (
+            <motion.div
+              className="gif-result"
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <div className="gif-result-art clay-inset">
+                <img src={gifInfo.url} alt={`Pratinjau GIF bergerak dari hasil ${frameName}`} />
+              </div>
+              <div className="gif-result-copy">
+                <strong>GIF siap</strong>
+                <span className="mono">
+                  {gifInfo.width}×{gifInfo.height} px · {gifInfo.frames} frame · {Math.round(gifInfo.blob.size / 1024)} KB
+                </span>
+                <p>{SHEET_GIF_NOTE}</p>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={downloadGifAgain}>
+                  <Download aria-hidden="true" /> Unduh GIF lagi
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          <hr className="hairline" />
+
+          <div className="result-share-row">
+            {shareSupported ? (
+              <button type="button" className="btn btn-secondary" onClick={shareResult} disabled={busy !== null}>
+                <Share2 aria-hidden="true" /> Bagikan hasil
+              </button>
+            ) : (
+              <p className="field-hint result-share-note">
+                <Share2 aria-hidden="true" /> Berbagi langsung belum didukung peramban ini. Unduh PNG lalu bagikan dari
+                galeri perangkatmu.
+              </p>
+            )}
+            {historyNote && (
+              <p className="result-history-note">
+                <Lock aria-hidden="true" /> {historyNote}{' '}
+                <Link to="/apps" className="link-quiet">
+                  Lihat riwayat
+                </Link>
+              </p>
+            )}
+          </div>
+
+          <div aria-live="polite" className="result-status">
+            <AnimatePresence mode="wait" initial={false}>
+              {status && (
+                <motion.p
+                  key={`${status.tone}-${status.text}`}
+                  className={`status-note${status.tone === 'ok' ? ' is-ok' : status.tone === 'error' ? ' is-error' : ''}`}
+                  role={status.tone === 'error' ? 'alert' : 'status'}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.24, ease: EASE_OUT }}
+                >
+                  {status.tone === 'ok' ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}
+                  {status.text}
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.section>
+      </div>
+    </div>
+  );
+}

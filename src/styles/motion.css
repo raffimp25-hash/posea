@@ -1,0 +1,233 @@
+/* ==========================================================================
+   Motion & micro-interaction layer
+   Pairs with Framer Motion (motion/react) + Sonner toasts. Only overrides
+   legacy CSS animations where Framer now owns the transform.
+   ========================================================================== */
+
+/* Legacy entrance animations replaced by Framer stagger. */
+.frame-cell {
+  animation: none !important;
+}
+.mobile-sheet {
+  animation: none !important;
+}
+.countdown-num,
+.blur-countdown-num {
+  animation: none !important;
+}
+
+/* Scroll progress hairline under the landing header. */
+.site-nav {
+  position: fixed;
+}
+.site-scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #d4c3a3 0%, #c9a98a 48%, #2c3036 100%);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Tactile press feedback for small controls that Framer doesn't wrap. */
+.chip,
+.segmented button,
+.icon-btn {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Gallery tiles: shadow bloom on hover while Framer handles the lift. */
+.frame-tile {
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+}
+.frame-tile:hover {
+  transform: none;
+}
+.frame-tile:active {
+  transform: none;
+}
+.frame-tile:hover .frame-tile-art {
+  box-shadow:
+    inset 0 2px 6px rgba(140, 150, 165, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Bento cards read as physical tiles on pointer devices. */
+@media (hover: hover) {
+  .bento-card {
+    transition: box-shadow 0.3s var(--ease);
+  }
+  .bento-card:hover {
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -2px 0 rgba(180, 188, 200, 0.22),
+      0 34px 58px -32px rgba(140, 150, 165, 0.55),
+      0 10px 22px -14px rgba(140, 150, 165, 0.26),
+      0 0 0 1px rgba(31, 36, 41, 0.04);
+  }
+  .dark-surface.bento-card:hover,
+  .bento-card.dark-surface:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 36px 60px -34px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(243, 240, 233, 0.08);
+  }
+}
+
+/* FAQ: animated chevron + answer reveal on native <details>. */
+.faq-chevron {
+  transition: transform 0.28s var(--ease);
+}
+.faq-item[open] .faq-chevron {
+  transform: rotate(180deg);
+}
+.faq-item[open] p {
+  animation: faq-answer-in 0.32s var(--ease) both;
+}
+@keyframes faq-answer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* LDR mock live pill on the landing card: gentle breathing dot. */
+.ldr-mock-live {
+  animation: ldr-live-breathe 2.4s ease-in-out infinite;
+}
+@keyframes ldr-live-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(154, 85, 80, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(154, 85, 80, 0);
+  }
+}
+
+/* Step files pills: tiny stagger on reveal (CSS, independent of Framer). */
+.step-files .file-pill {
+  animation: file-pill-in 0.5s var(--ease) both;
+}
+.step-files .file-pill:nth-child(2) {
+  animation-delay: 0.09s;
+}
+.step-files .file-pill:nth-child(3) {
+  animation-delay: 0.18s;
+}
+@keyframes file-pill-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ---------- Decorate: sliding tab pill (Framer layoutId) ---------- */
+.decorate-tabs button {
+  position: relative;
+  z-index: 0;
+}
+.decorate-tabs button[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
+}
+.deco-tab-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 15px;
+  background: linear-gradient(170deg, #ffffff 0%, #f4f5f7 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 14px -10px rgba(31, 36, 41, 0.4),
+    0 1px 2px rgba(31, 36, 41, 0.08);
+  pointer-events: none;
+}
+
+/* Studio layout chips: Framer handles lift; keep CSS shadows calm on hover. */
+.layout-chip {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Sonner toasts, dressed as Posea clay ---------- */
+[data-sonner-toaster] {
+  --normal-bg: #23272c;
+  --normal-text: #f3f0e9;
+  --normal-border: rgba(243, 240, 233, 0.12);
+  font-family: var(--font-sans) !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].posea-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px 13px 15px;
+  border-radius: 18px !important;
+  background: linear-gradient(170deg, #2e3339 0%, #202428 100%) !important;
+  color: #f3f0e9 !important;
+  border: 0 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 24px 42px -22px rgba(15, 18, 22, 0.65),
+    0 0 0 1px rgba(243, 240, 233, 0.06) !important;
+  font-size: 14.5px !important;
+  font-weight: 550;
+  line-height: 1.4;
+  width: auto !important;
+  max-width: min(92vw, 440px);
+}
+
+[data-sonner-toaster] [data-sonner-toast].posea-toast [data-title] {
+  font-family: var(--font-sans);
+  font-weight: 550;
+  color: #f3f0e9;
+}
+
+[data-sonner-toaster] [data-sonner-toast].posea-toast [data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: #d4c3a3;
+}
+
+[data-sonner-toaster] [data-sonner-toast].posea-toast[data-type='error'] [data-icon] {
+  color: #e6b7b1;
+}
+
+[data-sonner-toaster] [data-sonner-toast].posea-toast [data-description] {
+  color: rgba(243, 240, 233, 0.74);
+  font-size: 13px;
+}
+
+/* ---------- Confetti canvas sits above content, below sheets & toasts ---------- */
+.canvas-confetti {
+  pointer-events: none;
+}
+
+/* Reduced motion: keep hover lift strictly off; Framer handles its own setting. */
+@media (prefers-reduced-motion: reduce) {
+  .faq-item[open] p,
+  .step-files .file-pill,
+  .ldr-mock-live {
+    animation: none !important;
+  }
+  .faq-chevron {
+    transition: none;
+  }
+  .site-scroll-progress {
+    display: none;
+  }
+}
