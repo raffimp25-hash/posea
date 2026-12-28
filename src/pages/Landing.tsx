@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { BRAND } from '../config/brand';
 import { CompositionCanvas, useInView, useRenderedCanvas, type CompositionBase } from '../components/CompositionCanvas';
+import { LiquidGlassLensOverlay } from '../components/LiquidGlassWebGL';
 import { Logo, usePageTitle } from '../components/Logo';
 import {
   EASE_OUT,
@@ -39,13 +40,14 @@ import {
   fadeUp,
   fadeUpSmall,
   scaleIn,
+  springGlass,
   springSnappy,
   springSoft,
   staggerParent,
 } from '../components/Motion';
-import { CATEGORIES, FRAMES, FRAME_MAP } from '../features/frames/frames';
+import { CATEGORIES, DEFAULT_FRAME_ID, FRAMES, FRAME_MAP, layoutForFrame } from '../features/frames/frames';
 import { LAYOUTS } from '../features/frames/layouts';
-import type { FrameCategory, LayoutId, SongInfo } from '../features/frames/types';
+import type { FrameCategory, SongInfo } from '../features/frames/types';
 import { FILTERS } from '../features/frames/filters';
 import { createTemplatePng } from '../features/frames/custom';
 import { useSession } from '../store/session';
@@ -71,29 +73,17 @@ function kapital(text: string): string {
 const FRAME_COUNT_WORDS = terbilang(FRAMES.length);
 const FRAME_COUNT_WORDS_CAP = kapital(FRAME_COUNT_WORDS);
 
-/** Layout used for each frame's gallery tile (compact, shows the frame's character). */
-const SHOWCASE: Record<string, LayoutId> = {
-  'kabar-pagi': 'magazine3',
-  'tabloid-malam': 'magazine3',
-  'lagu-pilihan': 'magazine3',
-  'sampul-album': 'polaroid1',
-  sampul: 'magazine3',
-  tiket: 'polaroid1',
-  'arsip-35mm': 'grid4',
-  polaroid: 'polaroid1',
-  'buku-tempel': 'grid4',
-  'warung-manis': 'polaroid1',
-  'pita-klasik': 'grid4',
-  'resi-kenangan': 'grid4',
-};
-
-const DEMO_FRAME_FOR = (frameId: string, layoutId: LayoutId, paletteId: CompositionBase['paletteId'], extra: Partial<CompositionBase> = {}): CompositionBase => {
-  const frame = FRAME_MAP[frameId];
+const DEMO_FRAME_FOR = (
+  frameId: string,
+  paletteId: CompositionBase['paletteId'],
+  extra: Partial<CompositionBase> = {},
+): CompositionBase => {
+  const frame = FRAME_MAP[frameId] ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
   return {
-    layout: LAYOUTS[layoutId],
-    frameId,
+    layout: layoutForFrame(frame),
+    frameId: frame.id,
     paletteId,
-    title: frame?.sampleTitle ?? 'Posea',
+    title: frame.sampleTitle ?? 'Posea',
     filterId: 'original',
     song: SONG_DEMO,
     photos: null,
@@ -125,6 +115,7 @@ const NAV_SECTIONS: { id: string; label: string }[] = [
 function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
   const { scrollYProgress } = useScroll();
   const scrollProgress = useSpring(scrollYProgress, { stiffness: 160, damping: 30, restDelta: 0.001 });
   const location = useLocation();
@@ -181,11 +172,29 @@ function SiteHeader() {
       <header className={`site-nav${scrolled ? ' is-scrolled' : ''}`}>
         <div className="wrap nav-inner">
           <Logo />
-          <nav className="nav-links" aria-label="Navigasi utama">
+          <nav
+            className="nav-links"
+            aria-label="Navigasi utama"
+            onMouseLeave={() => setHoveredNav(null)}
+          >
             {NAV_SECTIONS.map((s) => (
-              <button key={s.id} type="button" className="nav-link" onClick={() => goSection(s.id)}>
-                {s.label}
-              </button>
+              <div
+                key={s.id}
+                className="nav-link-wrap"
+                onMouseEnter={() => setHoveredNav(s.id)}
+              >
+                {hoveredNav === s.id && (
+                  <motion.span
+                    layoutId="nav-hover-pill"
+                    className="nav-hover-pill"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <button type="button" className="nav-link" onClick={() => goSection(s.id)}>
+                  {s.label}
+                </button>
+              </div>
             ))}
           </nav>
           <div className="nav-actions">
@@ -269,11 +278,11 @@ function SiteHeader() {
 /* ------------------------------------------------------------------ */
 function Hero() {
   const main = useMemo(
-    () => DEMO_FRAME_FOR('sampul', 'magazine3', 'putih', { title: 'Posea', filterId: 'hangat', demoOffset: 0 }),
+    () => DEMO_FRAME_FOR('nct-chrome', 'putih', { filterId: 'hangat', demoOffset: 0 }),
     [],
   );
   const side = useMemo(
-    () => DEMO_FRAME_FOR('polaroid', 'polaroid1', 'rose', { title: 'Hari yang tenang', filterId: 'lembut', demoOffset: 2 }),
+    () => DEMO_FRAME_FOR('denim-hearts', 'rose', { filterId: 'lembut', demoOffset: 2 }),
     [],
   );
   return (
@@ -289,8 +298,8 @@ function Hero() {
             Photobooth online, <em>hasilnya siap dicetak.</em>
           </motion.h1>
           <motion.p className="hero-lead" variants={fadeUp}>
-            Pilih dari {FRAME_COUNT_WORDS} frame asli, jepret berurutan, lalu simpan PNG, lembar 4×6, atau GIF bergerak.
-            Ada juga kamar blur, foto bareng lewat tautan, dan bilik live berdua — semua diproses di perambanmu.
+            Pilih dari {FRAME_COUNT_WORDS} frame photostrip asli dengan jendela transparan, jepret berurutan, lalu simpan
+            PNG, lembar 4×6, atau GIF bergerak. Semua diproses langsung di perambanmu.
           </motion.p>
           <motion.div className="hero-actions" variants={fadeUp}>
             <Link to="/setup" className="btn btn-primary btn-lg">
@@ -325,11 +334,12 @@ function Hero() {
               whileHover={{ y: -4, rotate: -0.4 }}
               transition={springSoft}
             >
+              <LiquidGlassLensOverlay />
               <CompositionCanvas
                 options={main}
                 width={760}
                 lazy={false}
-                label="Contoh hasil: sampul majalah Posea dengan tiga foto demo"
+                label="Contoh hasil: strip NCT Chrome dengan empat foto demo"
               />
             </motion.div>
             <motion.div
@@ -341,7 +351,7 @@ function Hero() {
                 options={side}
                 width={340}
                 lazy={false}
-                label="Contoh hasil: polaroid dengan satu foto demo"
+                label="Contoh hasil: strip Denim Hearts dengan tiga foto demo"
               />
             </motion.div>
             <motion.div
@@ -376,8 +386,8 @@ function Hero() {
             <span>frame asli</span>
           </motion.li>
           <motion.li variants={fadeUp}>
-            <strong>6</strong>
-            <span>bentuk tata letak</span>
+            <strong>3 &amp; 4</strong>
+            <span>pose strip</span>
           </motion.li>
           <motion.li variants={fadeUp}>
             <strong>{FILTERS.length}</strong>
@@ -397,7 +407,7 @@ function Hero() {
 /* Cara main                                                           */
 /* ------------------------------------------------------------------ */
 function StepsSection() {
-  const stepFrame = useMemo(() => DEMO_FRAME_FOR('sampul-album', 'polaroid1', 'champagne', { demoOffset: 1 }), []);
+  const stepFrame = useMemo(() => DEMO_FRAME_FOR('denim-arch', 'champagne', { demoOffset: 1 }), []);
   return (
     <section id="cara-main" className="section steps-section" aria-labelledby="steps-title">
       <div className="wrap steps-grid">
@@ -427,10 +437,10 @@ function StepsSection() {
             </span>
             <div className="step-copy">
               <h3>Pilih bingkai dan suasana.</h3>
-              <p>{FRAME_COUNT_WORDS_CAP} frame, enam bentuk, lima warna kertas, dan {FILTERS.length} filter. Pratinjau berubah seketika.</p>
+              <p>{FRAME_COUNT_WORDS_CAP} frame strip 3 &amp; 4 pose, lima warna latar, dan {FILTERS.length} filter. Pratinjau berubah seketika.</p>
             </div>
             <div className="step-visual clay-sm" aria-hidden="true">
-              <CompositionCanvas options={stepFrame} width={240} label="Contoh frame Sampul Album" />
+              <CompositionCanvas options={stepFrame} width={240} label="Contoh frame Denim Arch" />
             </div>
           </motion.li>
           <motion.li className="step-row" variants={fadeUp}>
@@ -496,25 +506,36 @@ function GallerySection() {
               {FRAME_COUNT_WORDS_CAP} frame, <em>bukan templat biasa.</em>
             </h2>
             <p className="section-lead">
-              Setiap bingkai digambar tangan di kanvas: koran vintage, krom Y2K, zine tempel, pop-art musik, sampai
-              doodle lucu. Saring menurut suasana, lalu pilih satu untuk langsung memakainya.
+              Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan — mulai dari krom Y2K, denim Korea,
+              kolase pop, sampai langit malam. Saring menurut suasana, lalu pilih satu untuk langsung memakainya.
             </p>
           </div>
-          <div className="chip-row" role="group" aria-label="Saring frame menurut kategori">
-            {CATEGORIES.map((c) => (
-              <motion.button
-                key={c.id}
-                type="button"
-                className="chip"
-                aria-pressed={category === c.id}
-                onClick={() => setCategory(c.id)}
-                whileHover={{ y: -1.5 }}
-                whileTap={{ scale: 0.95 }}
-                transition={springSnappy}
-              >
-                {c.label}
-              </motion.button>
-            ))}
+          <div className="fb-cats" role="group" aria-label="Saring frame menurut kategori">
+            {CATEGORIES.map((c) => {
+              const active = category === c.id;
+              const count =
+                c.id === 'semua' ? FRAMES.length : FRAMES.filter((f) => f.category === c.id).length;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="fb-cat-btn"
+                  aria-pressed={active}
+                  onClick={() => setCategory(c.id)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="landing-cat-pill"
+                      className="fb-cat-pill"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{c.label}</span>
+                  <span className="fb-cat-count">{count}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -526,7 +547,6 @@ function GallerySection() {
           animate="show"
         >
           {list.map((frame) => {
-            const layoutId = SHOWCASE[frame.id] ?? frame.primaryLayout;
             return (
               <motion.li key={frame.id} className="frame-cell" variants={fadeUp}>
                 <motion.button
@@ -536,11 +556,11 @@ function GallerySection() {
                   aria-label={`Pakai frame ${frame.name} — ${frame.categoryLabel}, ${frame.blurb}`}
                   whileHover={{ y: -5 }}
                   whileTap={{ y: -1, scale: 0.985 }}
-                  transition={springSnappy}
+                  transition={springGlass}
                 >
                   <span className="frame-tile-art">
                     <CompositionCanvas
-                      options={DEMO_FRAME_FOR(frame.id, layoutId, frame.palettes[0], { demoOffset: FRAMES.indexOf(frame) })}
+                      options={DEMO_FRAME_FOR(frame.id, frame.palettes[0], { demoOffset: FRAMES.indexOf(frame) })}
                       width={360}
                       label={`Contoh frame ${frame.name}`}
                     />
@@ -548,7 +568,7 @@ function GallerySection() {
                   <span className="frame-tile-meta">
                     <span className="frame-tile-name">{frame.name}</span>
                     <span className="frame-tile-sub">
-                      {frame.categoryLabel} · {LAYOUTS[layoutId].poses} foto
+                      {frame.categoryLabel} · {frame.poses} foto
                     </span>
                   </span>
                   <span className="frame-tile-go" aria-hidden="true">
@@ -577,7 +597,7 @@ function GallerySection() {
 function SheetPreview() {
   const [inViewRef, inView] = useInView<HTMLCanvasElement>();
   const opts = useMemo(
-    () => DEMO_FRAME_FOR('sampul', 'magazine3', 'putih', { title: 'Posea', filterId: 'hangat', demoOffset: 0 }),
+    () => DEMO_FRAME_FOR('nct-chrome', 'putih', { filterId: 'hangat', demoOffset: 0 }),
     [],
   );
   const { canvasRef } = useRenderedCanvas(
@@ -610,14 +630,9 @@ function SheetPreview() {
 }
 
 function FeatureBento() {
-  const template = useMemo(() => createTemplatePng(LAYOUTS.grid4), []);
-  const songOpts = useMemo(
-    () =>
-      DEMO_FRAME_FOR('lagu-pilihan', 'magazine3', 'graphite', {
-        title: SONG_DEMO.title,
-        song: SONG_DEMO,
-        demoOffset: 3,
-      }),
+  const template = useMemo(() => createTemplatePng(LAYOUTS.strip4), []);
+  const cutoutOpts = useMemo(
+    () => DEMO_FRAME_FOR('denim-hearts', 'rose', { demoOffset: 3 }),
     [],
   );
   const stickers = useMemo(() => STICKERS.slice(0, 4), []);
@@ -739,11 +754,11 @@ function FeatureBento() {
             transition={springSoft}
           >
             <div className="bento-song-copy">
-              <h3>Frame lagu pilihan.</h3>
-              <p>Tulis judul dan artis atau unggah sampul lagu, lalu biarkan semuanya tercetak di frame “Sedang diputar”.</p>
+              <h3>Potongan jendela asli.</h3>
+              <p>Bukan sekadar kotak polos: hati denim, jendela lengkung, hingga bingkai berlian Y2K pas membingkai wajahmu.</p>
             </div>
             <div className="bento-song-art" aria-hidden="true">
-              <CompositionCanvas options={songOpts} width={300} label="Contoh frame Lagu Pilihan" />
+              <CompositionCanvas options={cutoutOpts} width={300} label="Contoh frame Denim Hearts" />
             </div>
           </motion.article>
 
@@ -991,6 +1006,7 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
 ];
 
 function FaqSection() {
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
   return (
     <section id="faq" className="section faq-section" aria-labelledby="faq-title">
       <div className="wrap faq-grid">
@@ -1013,15 +1029,42 @@ function FaqSection() {
           whileInView="show"
           viewport={VIEWPORT}
         >
-          {FAQ_ITEMS.map((item) => (
-            <motion.details key={item.q} className="faq-item" variants={fadeUpSmall}>
-              <summary>
-                <span>{item.q}</span>
-                <ChevronDown aria-hidden="true" className="faq-chevron" />
-              </summary>
-              <p>{item.a}</p>
-            </motion.details>
-          ))}
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openIndex === idx;
+            return (
+              <motion.div key={item.q} className="faq-item" variants={fadeUpSmall}>
+                <button
+                  type="button"
+                  className="faq-item-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenIndex(isOpen ? null : idx)}
+                >
+                  <span>{item.q}</span>
+                  <motion.span
+                    className="faq-chevron-wrap"
+                    aria-hidden="true"
+                    animate={{ rotate: isOpen ? 180 : 0 }}
+                    transition={springSnappy}
+                  >
+                    <ChevronDown className="faq-chevron" />
+                  </motion.span>
+                </button>
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      className="faq-item-body"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.26, ease: EASE_OUT }}
+                    >
+                      <p>{item.a}</p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            );
+          })}
         </motion.div>
       </div>
     </section>
@@ -1055,7 +1098,7 @@ function AppsSection() {
   const [installMsg, setInstallMsg] = useState<string | null>(null);
   const canInstall = useCanInstall();
   const phoneOpts = useMemo(
-    () => DEMO_FRAME_FOR('tiket', 'polaroid1', 'sage', { title: 'Pulang', demoOffset: 4, filterId: 'film' }),
+    () => DEMO_FRAME_FOR('ineco-y2k', 'sage', { demoOffset: 4, filterId: 'film' }),
     [],
   );
 
@@ -1090,6 +1133,14 @@ function AppsSection() {
               whileTap={{ scale: 0.96 }}
               transition={springSnappy}
             >
+              {platform === 'android' && (
+                <motion.span
+                  layoutId="apps-platform-pill"
+                  className="lg-seg-thumb"
+                  transition={springSnappy}
+                  aria-hidden="true"
+                />
+              )}
               <Smartphone aria-hidden="true" /> Android
             </motion.button>
             <motion.button
@@ -1099,6 +1150,14 @@ function AppsSection() {
               whileTap={{ scale: 0.96 }}
               transition={springSnappy}
             >
+              {platform === 'ios' && (
+                <motion.span
+                  layoutId="apps-platform-pill"
+                  className="lg-seg-thumb"
+                  transition={springSnappy}
+                  aria-hidden="true"
+                />
+              )}
               <Tablet aria-hidden="true" /> iPhone &amp; iPad
             </motion.button>
             <motion.button
@@ -1108,6 +1167,14 @@ function AppsSection() {
               whileTap={{ scale: 0.96 }}
               transition={springSnappy}
             >
+              {platform === 'desktop' && (
+                <motion.span
+                  layoutId="apps-platform-pill"
+                  className="lg-seg-thumb"
+                  transition={springSnappy}
+                  aria-hidden="true"
+                />
+              )}
               <Monitor aria-hidden="true" /> Komputer
             </motion.button>
           </div>
@@ -1194,8 +1261,8 @@ function AppsSection() {
 /* Closing CTA + Footer                                                */
 /* ------------------------------------------------------------------ */
 function ClosingCta() {
-  const a = useMemo(() => DEMO_FRAME_FOR('pita-klasik', 'strip3', 'sage', { title: 'Posea', demoOffset: 1 }), []);
-  const b = useMemo(() => DEMO_FRAME_FOR('polaroid', 'polaroid1', 'putih', { title: 'Hari ini', demoOffset: 5, filterId: 'lembut' }), []);
+  const a = useMemo(() => DEMO_FRAME_FOR('good-vibes-denim', 'sage', { demoOffset: 1 }), []);
+  const b = useMemo(() => DEMO_FRAME_FOR('y2k-rhinestone', 'putih', { demoOffset: 5, filterId: 'lembut' }), []);
   return (
     <section className="section cta-section" aria-labelledby="cta-title">
       <div className="wrap">

@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png', 'demo/*.jpg', 'stickers/*.svg'],
+      includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png', 'demo/*.jpg', 'stickers/*.svg', 'frames/*.png'],
       manifest: {
         name: 'Posea — Photobooth di perangkatmu',
         short_name: 'Posea',
@@ -28,6 +28,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,woff2,webmanifest}'],
+        globIgnores: ['assets/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
@@ -35,6 +36,6 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
-  server: { port: 5173, strictPort: true },
-  preview: { port: 4173, strictPort: true },
+  server: { host: '0.0.0.0', port: 3000, strictPort: true, allowedHosts: true },
+  preview: { host: '0.0.0.0', port: 3000, strictPort: true },
 });

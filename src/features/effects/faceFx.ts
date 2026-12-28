@@ -756,6 +756,7 @@ export function captureWithFaceEffect(
   maxDim: number,
   effectId: FaceEffectId,
   landmarks: Landmark[] | null | undefined,
+  quality = 0.9,
 ): string {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -783,5 +784,5 @@ export function captureWithFaceEffect(
       // A drawing hiccup must never cost the user their photo.
     }
   }
-  return c.toDataURL('image/jpeg', 0.9);
+  return c.toDataURL('image/jpeg', quality);
 }

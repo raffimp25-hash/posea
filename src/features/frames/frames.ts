@@ -1,1217 +1,500 @@
-import type { FrameCategory, FrameDef, FrameDrawArgs, Palette } from './types';
-import {
-  MONO,
-  SANS,
-  SERIF,
-  barcode,
-  compact,
-  dashedLine,
-  drawCopyLines,
-  drawFlower,
-  drawMark,
-  drawStamp,
-  ellipsize,
-  fillRect,
-  fitSize,
-  fitText,
-  footerTop,
-  hline,
-  mix,
-  roundRectPath,
-  seeded,
-  setFont,
-  strokeSlot,
-  withAlpha,
-} from './draw-utils';
-import { CHROME_PACK } from './packs/chrome';
-import { DOODLE_PACK } from './packs/doodle';
-import { FILM_PACK } from './packs/film';
-import { KOREA_PACK } from './packs/korea';
-import { POPART_PACK } from './packs/popart';
-import { STUDIO_PACK } from './packs/studio';
-import { Y2K_PACK } from './packs/y2k';
-import { ZINE_PACK } from './packs/zine';
+import { MONO, SANS, SERIF } from './draw-utils';
+import { LAYOUTS } from './layouts';
+import type { FrameCategory, FrameDef, LayoutDef, LayoutId, PaletteId, Rect } from './types';
+
+const BASE = import.meta.env.BASE_URL;
 
 export const CATEGORIES: { id: FrameCategory | 'semua'; label: string }[] = [
   { id: 'semua', label: 'Semua' },
-  { id: 'koran', label: 'Koran' },
-  { id: 'musik', label: 'Musik' },
-  { id: 'modern', label: 'Modern' },
-  { id: 'aesthetic', label: 'Aesthetic' },
-  { id: 'cute', label: 'Cute' },
-  { id: 'klasik', label: 'Klasik' },
-  { id: 'y2k', label: 'Y2K' },
   { id: 'korea', label: 'Korea' },
-  { id: 'film', label: 'Film' },
-  { id: 'movie', label: 'Movie' },
+  { id: 'y2k', label: 'Y2K' },
+  { id: 'cute', label: 'Cute' },
+  { id: 'aesthetic', label: 'Aesthetic' },
 ];
 
-function pill(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  size: number,
-  bg: string,
-  fg: string,
-  align: 'left' | 'right' = 'left',
-): void {
-  setFont(ctx, size, 600, 'mono');
-  const w = ctx.measureText(text).width + 20;
-  const px = align === 'right' ? x - w : x;
-  fillRect(ctx, px, y, w, 22, bg, 11);
-  ctx.fillStyle = fg;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, px + w / 2, y + 11.6);
-  ctx.textBaseline = 'alphabetic';
+const CATEGORY_LABELS: Record<FrameCategory, string> = {
+  korea: 'Korea',
+  y2k: 'Y2K',
+  cute: 'Cute',
+  aesthetic: 'Aesthetic',
+};
+
+const ALL_PALETTES: PaletteId[] = ['putih', 'rose', 'sage', 'champagne', 'graphite'];
+
+interface OverlaySpec {
+  id: string;
+  name: string;
+  category: FrameCategory;
+  blurb: string;
+  aspect: number;
+  slots: Rect[];
+  layout?: 'strip3' | 'strip4' | 'grid4' | 'grid6';
+  sampleTitle?: string;
 }
 
-function drawVinyl(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, p: Palette): void {
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.28)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = '#17191c';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
+const LAYOUT_LABELS: Record<LayoutId, string> = {
+  strip3: 'Strip 3',
+  strip4: 'Strip 4',
+  grid4: 'Kotak 4',
+  grid6: 'Kotak 6',
+  magazine3: 'Majalah 3',
+  polaroid1: 'Polaroid 1',
+};
 
-  for (let k = 0.62; k <= 0.96; k += 0.085) {
-    ctx.strokeStyle = `rgba(255,255,255,${k > 0.9 ? 0.14 : 0.06})`;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * k, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-  ctx.lineWidth = r * 0.06;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.82, Math.PI * 0.92, Math.PI * 1.28);
-  ctx.stroke();
-
-  ctx.fillStyle = p.accent;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#17191c';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.06, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+function makeOverlayFrame(spec: OverlaySpec): FrameDef {
+  const poses = (spec.slots.length === 3 ? 3 : spec.slots.length === 6 ? 6 : 4) as 3 | 4 | 6;
+  const primaryLayout: LayoutId = spec.layout ?? (poses === 3 ? 'strip3' : poses === 6 ? 'grid6' : 'strip4');
+  return {
+    id: spec.id,
+    name: spec.name,
+    category: spec.category,
+    categoryLabel: CATEGORY_LABELS[spec.category],
+    blurb: spec.blurb,
+    poses,
+    layouts: [primaryLayout],
+    primaryLayout,
+    palettes: ALL_PALETTES,
+    slotRadius: 0,
+    sampleTitle: spec.sampleTitle ?? spec.name,
+    overlaySrc: `${BASE}frames/${spec.id}.png`,
+    overlayAspect: spec.aspect,
+    overlaySlots: spec.slots,
+    back(a) {
+      // Clean backing paper under transparent cutout slots / beveled borders.
+      a.ctx.fillStyle = a.palette.id === 'putih' ? '#FFFFFF' : a.palette.bg;
+      a.ctx.fillRect(0, 0, 600, a.D);
+    },
+  };
 }
-
-function gingham(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, p: Palette): void {
-  const rows = 2;
-  const cell = h / rows;
-  ctx.save();
-  for (let r = 0; r < rows; r++) {
-    for (let cx = x, i = 0; cx < x + w; cx += cell, i++) {
-      ctx.fillStyle = (i + r) % 2 === 0 ? withAlpha(p.accent, 0.62) : withAlpha(p.ink, 0.07);
-      ctx.fillRect(cx, y + r * cell, Math.min(cell, x + w - cx), cell);
-    }
-  }
-  ctx.restore();
-}
-
-function slotLine(ctx: CanvasRenderingContext2D, a: FrameDrawArgs): void {
-  a.layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(a.palette.ink, 0.24), 1, a.frame.slotRadius));
-}
-
-function miniMeta(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  labelY: number,
-  label: string,
-  value: string,
-  p: Palette,
-  align: CanvasTextAlign = 'left',
-): void {
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  setFont(ctx, 7.2, 600, 'mono');
-  ctx.fillStyle = p.sub;
-  ctx.fillText(label, x, labelY);
-  setFont(ctx, 9.2, 600, 'mono');
-  ctx.fillStyle = p.ink;
-  ctx.fillText(ellipsize(ctx, value, 150), x, labelY + 13);
-}
-
-/* ------------------------------------------------------------------ */
-/* 1. Kabar Pagi                                                       */
-/* ------------------------------------------------------------------ */
-const kabarPagi: FrameDef = {
-  id: 'kabar-pagi',
-  name: 'Kabar Pagi',
-  category: 'koran',
-  categoryLabel: 'Koran',
-  blurb: 'Halaman depan koran dengan masthead serif dan kolom rapi.',
-  layouts: ['strip4', 'grid4', 'magazine3'],
-  primaryLayout: 'magazine3',
-  palettes: ['putih', 'sage', 'rose', 'champagne'],
-  slotRadius: 0,
-  sampleTitle: 'Kabar Pagi',
-  back(a) {
-    const { ctx, D, layout, palette: p, title } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, D);
-    const top = layout.slots[0].y;
-    ctx.strokeStyle = withAlpha(p.ink, 0.2);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(13.5, 13.5, 573, D - 27);
-    const mast = title.toUpperCase();
-    if (compact(layout)) {
-      fillRect(ctx, 24, 15, 552, 2, p.ink);
-      const s = fitSize(ctx, mast, 552, 40, 700, 'serif', false, 18);
-      setFont(ctx, s, 700, 'serif');
-      ctx.fillStyle = p.ink;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(ellipsize(ctx, mast, 552), 24, 55);
-      fillRect(ctx, 24, 63, 552, 1, p.ink);
-    } else {
-      fillRect(ctx, 24, 15, 552, 2, p.ink);
-      const s = fitSize(ctx, mast, 552, 64, 700, 'serif', false, 22);
-      setFont(ctx, s, 700, 'serif');
-      ctx.fillStyle = p.ink;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(ellipsize(ctx, mast, 552), 24, top - 36);
-      setFont(ctx, 9.2, 600, 'sans');
-      ctx.fillStyle = withAlpha(p.ink, 0.78);
-      ctx.textAlign = 'left';
-      ctx.fillText('EDISI PAGI', 24, top - 15);
-      ctx.textAlign = 'center';
-      ctx.fillText(a.dateText.toUpperCase(), 300, top - 15);
-      ctx.textAlign = 'right';
-      ctx.fillText('POSEA STUDIO', 576, top - 15);
-      fillRect(ctx, 24, top - 9, 552, 1, p.ink);
-    }
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, title, dateText } = a;
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    const rand = seeded(`${title}-${dateText}`);
-    fillRect(ctx, 24, ft + 10, 552, 1, withAlpha(p.ink, 0.55));
-    setFont(ctx, 8.4, 500, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.82);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(ellipsize(ctx, `LIPUTAN FOTO · ${title.toUpperCase()}`, 360), 24, ft + avail * 0.32);
-    ctx.textAlign = 'right';
-    ctx.fillText(dateText.toUpperCase(), 576, ft + avail * 0.32);
-    const y = ft + avail * 0.48;
-    const cw = (552 - 36) / 3;
-    const rows = avail >= 110 ? 3 : 2;
-    for (let c = 0; c < 3; c++) {
-      drawCopyLines(ctx, 24 + c * (cw + 18), y, cw, rows, withAlpha(p.ink, 0.42), rand, 8, 2.4);
-    }
-    layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(p.ink, 0.22), 1, 0));
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 2. Tabloid Malam                                                    */
-/* ------------------------------------------------------------------ */
-const tabloidMalam: FrameDef = {
-  id: 'tabloid-malam',
-  name: 'Tabloid Malam',
-  category: 'koran',
-  categoryLabel: 'Koran',
-  blurb: 'Sampul tabloid monokrom dengan judul besar dan satu aksen tenang.',
-  layouts: ['magazine3', 'grid4'],
-  primaryLayout: 'magazine3',
-  palettes: ['graphite', 'putih', 'champagne'],
-  slotRadius: 6,
-  sampleTitle: 'Edisi Malam',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateText } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    const top = layout.slots[0].y;
-    ctx.save();
-    ctx.strokeStyle = withAlpha(p.accent, 0.55);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(566, 4, 74, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    setFont(ctx, 8.8, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('EDISI MALAM', 24, 28);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = withAlpha(p.ink, 0.72);
-    ctx.fillText('No. 027', 300, 28);
-    ctx.textAlign = 'right';
-    ctx.fillText(dateText.toUpperCase(), 532, 28);
-    const mast = title.toUpperCase();
-    const s = fitSize(ctx, mast, 552, 66, 800, 'sans', false, 22);
-    setFont(ctx, s, 800, 'sans');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'left';
-    ctx.fillText(ellipsize(ctx, mast, 552), 24, top - 15);
-    fillRect(ctx, 24, top - 8, 552, 2.6, p.accent);
-  },
-  front(a) {
-    const { ctx, layout, palette: p, title, dateText } = a;
-    const ft = footerTop(layout);
-    const rand = seeded(`tabloid-${title}`);
-    fillRect(ctx, 24, ft + 12, 38, 3, p.accent);
-    fillRect(ctx, 70, ft + 13, 506, 1, withAlpha(p.ink, 0.25));
-    setFont(ctx, 8.6, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(ellipsize(ctx, `FOTO UTAMA · ${title.toUpperCase()}`, 370), 24, ft + 33);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = withAlpha(p.ink, 0.72);
-    ctx.fillText(dateText.toUpperCase(), 576, ft + 33);
-    drawCopyLines(ctx, 24, ft + 46, 552, 2, withAlpha(p.ink, 0.34), rand, 8, 2.4);
-    layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(p.ink, 0.2), 1, a.frame.slotRadius));
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 3. Lagu Pilihan                                                     */
-/* ------------------------------------------------------------------ */
-/** Square album cover thumbnail with a small play disc, used by Lagu Pilihan. */
-function drawCoverThumb(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  size: number,
-  r: number,
-  p: Palette,
-): void {
-  const iw = img.naturalWidth || img.width;
-  const ih = img.naturalHeight || img.height;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.25)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetY = 5;
-  ctx.fillStyle = p.accent;
-  roundRectPath(ctx, x, y, size, size, r);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.save();
-  roundRectPath(ctx, x, y, size, size, r);
-  ctx.clip();
-  if (iw && ih) {
-    const scale = Math.max(size / iw, size / ih);
-    const sw = size / scale;
-    const sh = size / scale;
-    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, size, size);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(x, y, size, size * 0.34);
-  } else {
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(x, y, size, size);
-  }
-  ctx.restore();
-
-  ctx.save();
-  roundRectPath(ctx, x + 0.75, y + 0.75, size - 1.5, size - 1.5, Math.max(2, r - 0.75));
-  ctx.strokeStyle = withAlpha(p.ink, 0.28);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
-
-  const pr = Math.max(8, size * 0.2);
-  const px = x + size - pr * 0.25;
-  const py = y + size - pr * 0.25;
-  ctx.save();
-  ctx.fillStyle = p.accent;
-  ctx.beginPath();
-  ctx.arc(px, py, pr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = p.bg;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.fillStyle = p.bg;
-  ctx.beginPath();
-  ctx.moveTo(px - pr * 0.3, py - pr * 0.42);
-  ctx.lineTo(px + pr * 0.46, py);
-  ctx.lineTo(px - pr * 0.3, py + pr * 0.42);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-const laguPilihan: FrameDef = {
-  id: 'lagu-pilihan',
-  name: 'Lagu Pilihan',
-  category: 'musik',
-  categoryLabel: 'Musik',
-  blurb: 'Now playing dengan judul lagu, artis, dan bilah progres yang bisa diisi sendiri.',
-  layouts: ['strip3', 'magazine3'],
-  primaryLayout: 'magazine3',
-  palettes: ['graphite', 'sage', 'putih'],
-  slotRadius: 12,
-  sampleTitle: 'Senja di Jendela',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateText, song } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    const artist = song.artist.trim() || 'Posea Studio';
-    if (compact(layout)) {
-      setFont(ctx, 7.8, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('SEDANG DIPUTAR', 24, 19);
-      ctx.textAlign = 'right';
-      ctx.fillText('SISI A · 01', 516, 19);
-      if (a.cover) {
-        drawCoverThumb(ctx, a.cover, 524, 9, 48, 10, p);
-      } else {
-        ctx.fillStyle = p.accent;
-        ctx.beginPath();
-        ctx.arc(554, 36, 16, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = p.bg;
-        ctx.beginPath();
-        ctx.moveTo(550, 30);
-        ctx.lineTo(561, 36);
-        ctx.lineTo(550, 42);
-        ctx.closePath();
-        ctx.fill();
-      }
-      fitText(ctx, title, 24, 42, 470, 30, 600, 'serif', { color: p.ink, min: 14 });
-      setFont(ctx, 12, 500, 'sans');
-      ctx.fillStyle = p.sub;
-      ctx.textAlign = 'left';
-      ctx.fillText(ellipsize(ctx, artist, 430), 24, 59);
-      fillRect(ctx, 24, 65, 552, 2, withAlpha(p.ink, 0.18), 1);
-      fillRect(ctx, 24, 65, 210, 2, p.accent, 1);
-    } else {
-      setFont(ctx, 8.6, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('SEDANG DIPUTAR', 24, 29);
-      ctx.textAlign = 'right';
-      ctx.fillText('SISI A · 01', 492, 29);
-      if (a.cover) {
-        drawCoverThumb(ctx, a.cover, 500, 20, 72, 14, p);
-      } else {
-        ctx.fillStyle = p.accent;
-        ctx.beginPath();
-        ctx.arc(544, 64, 25, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = p.bg;
-        ctx.beginPath();
-        ctx.moveTo(538, 53);
-        ctx.lineTo(554, 64);
-        ctx.lineTo(538, 75);
-        ctx.closePath();
-        ctx.fill();
-      }
-      fitText(ctx, title, 24, 72, 470, 44, 600, 'serif', { color: p.ink, min: 18 });
-      setFont(ctx, 14, 500, 'sans');
-      ctx.fillStyle = p.sub;
-      ctx.textAlign = 'left';
-      ctx.fillText(ellipsize(ctx, artist, 430), 24, 94);
-      fillRect(ctx, 24, 112, 464, 3, withAlpha(p.ink, 0.16), 1.5);
-      fillRect(ctx, 24, 112, 176, 3, p.accent, 1.5);
-      ctx.fillStyle = p.accent;
-      ctx.beginPath();
-      ctx.arc(200, 113.5, 4.6, 0, Math.PI * 2);
-      ctx.fill();
-      setFont(ctx, 8, 500, 'mono');
-      ctx.fillStyle = p.sub;
-      ctx.textAlign = 'left';
-      ctx.fillText('1:24', 24, 127);
-      ctx.textAlign = 'right';
-      ctx.fillText('3:42', 488, 127);
-      ctx.fillText(dateText.toUpperCase(), 576, 127);
-      ctx.textAlign = 'left';
-    }
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, dateText } = a;
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    fillRect(ctx, 24, ft + 10, 552, 1, withAlpha(p.ink, 0.35));
-    const base = ft + avail * 0.64;
-    const heights = [6, 15, 10, 22, 13, 26, 9, 18, 7, 20];
-    heights.forEach((h, i) => {
-      fillRect(ctx, 24 + i * 8, base - h, 3.4, h, i % 3 === 0 ? p.accent : withAlpha(p.ink, 0.55), 1.6);
-    });
-    setFont(ctx, 8.8, 600, 'mono');
-    ctx.fillStyle = p.sub;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('POSEA SESSION', 122, base - 2);
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'right';
-    ctx.fillText(dateText.toUpperCase(), 576, base - 2);
-    slotLine(ctx, a);
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 4. Sampul Album                                                     */
-/* ------------------------------------------------------------------ */
-const sampulAlbum: FrameDef = {
-  id: 'sampul-album',
-  name: 'Sampul Album',
-  category: 'musik',
-  categoryLabel: 'Musik',
-  blurb: 'Sleeve vinyl minimalis dengan daftar lagu dan piringan hitam di sudut.',
-  layouts: ['polaroid1', 'grid4'],
-  primaryLayout: 'polaroid1',
-  palettes: ['champagne', 'putih', 'sage', 'graphite'],
-  slotRadius: 6,
-  sampleTitle: 'Sisi A',
-  back(a) {
-    const { ctx, layout, palette: p, title } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    if (layout.id !== 'polaroid1') {
-      setFont(ctx, 8.5, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('POSEA RECORDS', 24, 30);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = withAlpha(p.ink, 0.7);
-      ctx.fillText('PS-004 · SISI A', 576, 30);
-      fitText(ctx, title, 24, 82, 552, 46, 600, 'serif', { color: p.ink, min: 20 });
-      fillRect(ctx, 24, 98, 552, 1, withAlpha(p.ink, 0.35));
-    }
-  },
-  front(a) {
-    const { ctx, layout, palette: p, title } = a;
-    if (layout.id === 'polaroid1') {
-      const s = layout.slots[0];
-      pill(ctx, 'PS-004 · SISI A', s.x + 14, s.y + 14, 8, p.bg, p.ink);
-      drawVinyl(ctx, 504, 556, 58, p);
-      const top = footerTop(layout);
-      setFont(ctx, 8.5, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('POSEA RECORDS · 33⅓ RPM', 36, top + 24);
-      fitText(ctx, title, 36, top + 68, 408, 36, 600, 'serif', { color: p.ink, min: 18 });
-      const tracks = ['01  Senja di Jendela', '02  Ruang Tunggu', '03  Pulang'];
-      setFont(ctx, 8.6, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.72);
-      tracks.forEach((t, i) => ctx.fillText(t, 36, top + 94 + i * 15));
-      ctx.textAlign = 'right';
-      ctx.fillStyle = withAlpha(p.ink, 0.56);
-      ctx.fillText('SISI B · TETAP DI RUMAH', 576, top + 146);
-      strokeSlot(ctx, s, withAlpha(p.ink, 0.2), 1, a.frame.slotRadius);
-    } else {
-      layout.slots.forEach((s, i) => {
-        fillRect(ctx, s.x + 8, s.y + s.h - 25, 28, 17, p.bg, 8.5);
-        setFont(ctx, 7.2, 600, 'mono');
-        ctx.fillStyle = p.ink;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`A${i + 1}`, s.x + 22, s.y + s.h - 16);
-        ctx.textBaseline = 'alphabetic';
-        strokeSlot(ctx, s, withAlpha(p.ink, 0.22), 1, a.frame.slotRadius);
-      });
-      const ft = footerTop(layout);
-      fillRect(ctx, 24, ft + 12, 552, 1, withAlpha(p.ink, 0.4));
-      setFont(ctx, 8.5, 600, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.7);
-      ctx.textAlign = 'left';
-      ctx.fillText('EMPAT LAGU UNTUK DIINGAT', 24, ft + 40);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = p.accent;
-      ctx.fillText('POSEA RECORDS · 33⅓ RPM', 576, ft + 40);
-      fillRect(ctx, 24, ft + 56, 552, 1, withAlpha(p.ink, 0.16));
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 5. Sampul                                                           */
-/* ------------------------------------------------------------------ */
-const sampul: FrameDef = {
-  id: 'sampul',
-  name: 'Sampul',
-  category: 'modern',
-  categoryLabel: 'Modern',
-  blurb: 'Sampul majalah editorial dengan masthead besar, nomor edisi, dan barcode.',
-  layouts: ['magazine3', 'polaroid1'],
-  primaryLayout: 'magazine3',
-  palettes: ['putih', 'rose', 'sage', 'champagne', 'graphite'],
-  slotRadius: 10,
-  sampleTitle: 'Posea',
-  back(a) {
-    const { ctx, D, layout, palette: p, title, dateText } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, D);
-    if (layout.id === 'polaroid1') return;
-    const top = layout.slots[0].y;
-    setFont(ctx, 8.5, 600, 'mono');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('EDISI No. 04', 24, 27);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = p.sub;
-    ctx.fillText(dateText.toUpperCase(), 300, 27);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = p.accent;
-    ctx.fillText('POSEA', 576, 27);
-    const mast = title.toUpperCase();
-    const s = fitSize(ctx, mast, 552, 88, 650, 'serif', false, 30);
-    setFont(ctx, s, 650, 'serif');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'left';
-    ctx.fillText(ellipsize(ctx, mast, 552), 24, top - 15);
-  },
-  front(a) {
-    const { ctx, layout, palette: p, title, dateText, dateShort } = a;
-    const s0 = layout.slots[0];
-    if (layout.id === 'magazine3') {
-      pill(ctx, `EDISI KOLEKTOR · ${dateShort}`, s0.x + 14, s0.y + 14, 8, p.bg, p.ink);
-      const ft = footerTop(layout);
-      fillRect(ctx, 24, ft + 10, 552, 1, withAlpha(p.ink, 0.35));
-      setFont(ctx, 8.4, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('POSEA · EDISI KOLEKTOR', 24, ft + 34);
-      fitText(ctx, `${title} · potret, gaya, dan cerita harian.`, 24, ft + 58, 420, 17, 500, 'serif', {
-        italic: true,
-        color: p.ink,
-        min: 11,
-      });
-      barcode(ctx, 470, ft + 26, 106, 30, withAlpha(p.ink, 0.85), title);
-      setFont(ctx, 7.4, 500, 'mono');
-      ctx.fillStyle = p.sub;
-      ctx.textAlign = 'left';
-      ctx.fillText(dateShort, 470, ft + 68);
-      layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(p.ink, 0.18), 1, a.frame.slotRadius));
-    } else {
-      pill(ctx, `POSEA · ${dateShort}`, s0.x + 14, s0.y + 14, 8, p.bg, p.ink);
-      const ft = footerTop(layout);
-      setFont(ctx, 8.4, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('EDISI No. 04 · SAMPUL', 36, ft + 28);
-      const mast = title.toUpperCase();
-      const s = fitSize(ctx, mast, 528, 62, 650, 'serif', false, 26);
-      setFont(ctx, s, 650, 'serif');
-      ctx.fillStyle = p.ink;
-      ctx.fillText(ellipsize(ctx, mast, 528), 36, ft + 98);
-      fillRect(ctx, 36, ft + 114, 528, 1, withAlpha(p.ink, 0.4));
-      barcode(ctx, 478, ft + 126, 86, 26, withAlpha(p.ink, 0.85), title);
-      setFont(ctx, 8.2, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.7);
-      ctx.fillText(`${dateText.toUpperCase()} · FOTO UTAMA`, 36, ft + 144);
-      strokeSlot(ctx, s0, withAlpha(p.ink, 0.2), 1, a.frame.slotRadius);
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 6. Tiket                                                            */
-/* ------------------------------------------------------------------ */
-const tiket: FrameDef = {
-  id: 'tiket',
-  name: 'Tiket',
-  category: 'modern',
-  categoryLabel: 'Modern',
-  blurb: 'Boarding pass bersih dengan perforasi, gate, kursi, dan tanggal.',
-  layouts: ['magazine3', 'polaroid1'],
-  primaryLayout: 'polaroid1',
-  palettes: ['putih', 'sage', 'champagne', 'graphite'],
-  slotRadius: 12,
-  sampleTitle: 'Pulang',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateShort } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    if (layout.id !== 'magazine3') return;
-    setFont(ctx, 12.5, 700, 'sans');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('POSEA AIR', 24, 28);
-    setFont(ctx, 8.4, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'right';
-    ctx.fillText('BOARDING PASS', 576, 28);
-    fitText(ctx, title, 24, 68, 372, 34, 700, 'sans', { color: p.ink, min: 18 });
-    setFont(ctx, 7.2, 500, 'mono');
-    ctx.fillStyle = p.sub;
-    ctx.textAlign = 'right';
-    ctx.fillText('GATE', 576, 46);
-    setFont(ctx, 22, 700, 'sans');
-    ctx.fillStyle = p.ink;
-    ctx.fillText('04', 576, 68);
-    setFont(ctx, 8, 600, 'mono');
-    ctx.fillStyle = p.ink;
-    ctx.fillText('KURSI 2A', 508, 68);
-    dashedLine(ctx, 24, 576, 84, withAlpha(p.ink, 0.42), 1, [5, 5]);
-    miniMeta(ctx, 24, 100, 'TANGGAL', dateShort, p);
-    miniMeta(ctx, 214, 100, 'PENERBANGAN', 'PS-027', p);
-    miniMeta(ctx, 404, 100, 'KELAS', 'JENDELA', p);
-  },
-  front(a) {
-    const { ctx, layout, palette: p, title, dateShort, D } = a;
-    const isPolaroid = layout.id === 'polaroid1';
-    const s0 = layout.slots[0];
-    const ft = footerTop(layout);
-    if (isPolaroid) {
-      pill(ctx, 'POSEA AIR · PS-027', s0.x + 14, s0.y + 14, 8, p.bg, p.ink);
-      pill(ctx, 'GATE 04', s0.x + s0.w - 14, s0.y + 14, 8, p.bg, p.ink, 'right');
-    }
-    const perfo = ft + (isPolaroid ? 24 : 14);
-    fillRect(ctx, 24, perfo + 13, 38, 3, p.accent);
-    setFont(ctx, 7.2, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('PENUMPANG', 24, perfo + 31);
-    fitText(ctx, title, 24, perfo + 54, 380, 25, 700, 'sans', { color: p.ink, min: 14 });
-    barcode(ctx, 470, perfo + 22, 106, 30, withAlpha(p.ink, 0.85), title);
-    const my = perfo + (isPolaroid ? 82 : 73);
-    miniMeta(ctx, 24, my, 'TANGGAL', dateShort, p);
-    miniMeta(ctx, 196, my, 'PENERBANGAN', 'PS-027', p);
-    miniMeta(ctx, 388, my, 'KELAS', 'JENDELA', p);
-    if (isPolaroid) {
-      setFont(ctx, 7.4, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.62);
-      ctx.textAlign = 'center';
-      ctx.fillText('TERIMA KASIH SUDAH TERBANG BERSAMA POSEA', 300, D - 24);
-    }
-    layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(p.ink, 0.2), 1, a.frame.slotRadius));
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
-    ctx.beginPath();
-    ctx.arc(0, perfo, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(600, perfo, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    dashedLine(ctx, 24, 576, perfo, withAlpha(p.ink, 0.42), 1, [6, 5]);
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 7. Arsip 35mm                                                       */
-/* ------------------------------------------------------------------ */
-const arsip35mm: FrameDef = {
-  id: 'arsip-35mm',
-  name: 'Arsip 35mm',
-  category: 'aesthetic',
-  categoryLabel: 'Aesthetic',
-  blurb: 'Contact sheet film dengan lubang perforasi, nomor bingkai, dan kode waktu.',
-  layouts: ['grid4', 'grid6', 'strip3'],
-  primaryLayout: 'grid4',
-  palettes: ['putih', 'sage', 'champagne', 'graphite'],
-  slotRadius: 2,
-  sampleTitle: 'Gulungan 04',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateShort } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    const top = layout.slots[0].y;
-    const c = compact(layout);
-    setFont(ctx, 8.4, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('ARSIP 35MM', 24, 24);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = withAlpha(p.ink, 0.72);
-    ctx.fillText('GULUNGAN 04', 300, 24);
-    ctx.textAlign = 'right';
-    ctx.fillText(dateShort, 576, 24);
-    if (c) {
-      fitText(ctx, title, 24, 55, 330, 28, 500, 'serif', { italic: true, color: p.ink, min: 14 });
-      setFont(ctx, 8, 600, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.62);
-      ctx.textAlign = 'right';
-      ctx.fillText('ISO 400', 576, 53);
-    } else {
-      fitText(ctx, title, 24, 80, 360, 34, 500, 'serif', { italic: true, color: p.ink, min: 16 });
-      setFont(ctx, 8, 600, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.62);
-      ctx.textAlign = 'right';
-      ctx.fillText('ISO 400 · 36 EXP', 576, 78);
-    }
-    hline(ctx, 24, 576, top - 10, withAlpha(p.ink, 0.5), 1);
-  },
-  front(a) {
-    const { ctx, layout, palette: p, dateText, D } = a;
-    const top = layout.slots[0].y;
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    for (let y = top + 8; y < ft - 12; y += 26) {
-      fillRect(ctx, 10, y, 12, 15, withAlpha(p.ink, 0.27), 2.5);
-      fillRect(ctx, 578, y, 12, 15, withAlpha(p.ink, 0.27), 2.5);
-    }
-    layout.slots.forEach((s, i) => {
-      strokeSlot(ctx, s, withAlpha(p.ink, 0.28), 1, a.frame.slotRadius);
-      fillRect(ctx, s.x + s.w - 42, s.y + s.h - 23, 32, 15, p.bg, 3);
-      setFont(ctx, 7.2, 600, 'mono');
-      ctx.fillStyle = p.ink;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${12 + i}A`, s.x + s.w - 26, s.y + s.h - 15.2);
-      ctx.textBaseline = 'alphabetic';
-    });
-    fillRect(ctx, 24, ft + 10, 552, 1, withAlpha(p.ink, 0.5));
-    const y1 = ft + avail * 0.4;
-    const y2 = ft + avail * 0.63;
-    setFont(ctx, 8.3, 600, 'mono');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'left';
-    ctx.fillText('POSEA DARKROOM · ILFORD HP5 · 400 ISO', 24, y1);
-    ctx.textAlign = 'right';
-    ctx.fillText('HAL. 01/01', 576, y1);
-    setFont(ctx, 7.8, 500, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.64);
-    ctx.textAlign = 'left';
-    ctx.fillText(`FOTO: POSEA STUDIO · ${dateText.toUpperCase()}`, 24, y2);
-    ctx.textAlign = 'right';
-    ctx.fillText(`BINGKAI 12–${11 + layout.slots.length}A`, 576, y2);
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 8. Polaroid                                                         */
-/* ------------------------------------------------------------------ */
-const polaroid: FrameDef = {
-  id: 'polaroid',
-  name: 'Polaroid',
-  category: 'aesthetic',
-  categoryLabel: 'Aesthetic',
-  blurb: 'Polaroid putih klasik dengan ruang caption dan tanggal di bawah foto.',
-  layouts: ['polaroid1', 'grid4'],
-  primaryLayout: 'polaroid1',
-  palettes: ['putih', 'rose', 'sage', 'champagne'],
-  slotRadius: 2,
-  sampleTitle: 'Hari yang Tenang',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateText } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    if (layout.id === 'polaroid1') {
-      const s = layout.slots[0];
-      ctx.save();
-      ctx.shadowColor = 'rgba(20,22,25,0.22)';
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 8;
-      ctx.fillStyle = mix(p.bg, '#FFFFFF', 0.65);
-      ctx.fillRect(s.x, s.y, s.w, s.h);
-      ctx.restore();
-      ctx.strokeStyle = withAlpha(p.ink, 0.11);
-      ctx.lineWidth = 1;
-      ctx.strokeRect(11.5, 11.5, 577, a.D - 23);
-    } else {
-      fitText(ctx, title, 300, 68, 552, 42, 500, 'serif', {
-        italic: true,
-        color: p.ink,
-        align: 'center',
-        min: 20,
-      });
-      setFont(ctx, 8.4, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.7);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(dateText.toUpperCase(), 300, 90);
-      layout.slots.forEach((s) => {
-        ctx.save();
-        ctx.shadowColor = 'rgba(20,22,25,0.2)';
-        ctx.shadowBlur = 12;
-        ctx.shadowOffsetY = 4;
-        ctx.fillStyle = mix(p.bg, '#FFFFFF', 0.72);
-        roundRectPath(ctx, s.x - 5, s.y - 5, s.w + 10, s.h + 18, 3);
-        ctx.fill();
-        ctx.restore();
-      });
-    }
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, title, dateText } = a;
-    if (layout.id === 'polaroid1') {
-      const s = layout.slots[0];
-      strokeSlot(ctx, s, withAlpha(p.ink, 0.14), 1, a.frame.slotRadius);
-      const ft = footerTop(layout);
-      fitText(ctx, title, 48, ft + 82, 430, 38, 500, 'serif', { italic: true, color: p.ink, min: 18 });
-      setFont(ctx, 10, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.7);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(dateText, 48, ft + 112);
-      drawMark(ctx, 512, ft + 100, 9, withAlpha(p.ink, 0.72));
-      setFont(ctx, 20, 600, 'serif');
-      ctx.fillStyle = p.ink;
-      ctx.textAlign = 'left';
-      ctx.fillText('Posea', 526, ft + 107);
-    } else {
-      const words = ['satu', 'dua', 'tiga', 'empat', 'lima', 'enam'];
-      layout.slots.forEach((s, i) => {
-        strokeSlot(ctx, s, withAlpha(p.ink, 0.16), 1, a.frame.slotRadius);
-        setFont(ctx, 10.5, 500, 'serif', true);
-        ctx.fillStyle = withAlpha(p.ink, 0.76);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'alphabetic';
-        ctx.fillText(words[i] ?? `${i + 1}`, s.x - 2, s.y + s.h + 9);
-      });
-      setFont(ctx, 8.2, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.66);
-      ctx.textAlign = 'center';
-      ctx.fillText(`POSEA STUDIO · ${dateText.toUpperCase()}`, 300, D - 24);
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 9. Buku Tempel                                                      */
-/* ------------------------------------------------------------------ */
-const bukuTempel: FrameDef = {
-  id: 'buku-tempel',
-  name: 'Buku Tempel',
-  category: 'cute',
-  categoryLabel: 'Cute',
-  blurb: 'Kertas krem hangat, selotip kertas, dan satu bunga kering di sudut.',
-  layouts: ['grid4', 'grid6', 'strip4'],
-  primaryLayout: 'grid4',
-  palettes: ['putih', 'rose', 'champagne', 'sage'],
-  slotRadius: 2,
-  sampleTitle: 'Hari Minggu',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateText, dateShort } = a;
-    const paper = mix(p.bg, '#FAF6EF', 0.46);
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, 600, a.D);
-    ctx.strokeStyle = withAlpha(p.ink, 0.12);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(14.5, 14.5, 571, a.D - 29);
-    if (compact(layout)) {
-      fitText(ctx, title, 34, 50, 380, 34, 600, 'serif', { italic: true, color: p.ink, min: 18 });
-      setFont(ctx, 8.2, 600, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.66);
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(`BUKU TEMPEL · ${dateShort}`, 566, 46);
-    } else {
-      fitText(ctx, title, 34, 74, 390, 42, 600, 'serif', { italic: true, color: p.ink, min: 20 });
-      setFont(ctx, 8.2, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('BUKU TEMPEL', 566, 50);
-      ctx.fillStyle = withAlpha(p.ink, 0.66);
-      ctx.fillText(dateText.toUpperCase(), 566, 66);
-    }
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, dateText } = a;
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    const tapes = [
-      withAlpha(p.accent, 0.76),
-      'rgba(201,156,154,0.78)',
-      'rgba(150,172,150,0.8)',
-      'rgba(214,190,150,0.82)',
-    ];
-    layout.slots.forEach((s, i) => {
-      const onRight = i % 2 === 1;
-      const tc = tapes[(i + (layout.id === 'grid6' ? 1 : 0) + (layout.id === 'strip4' ? 2 : 0)) % tapes.length];
-      ctx.save();
-      ctx.translate(onRight ? s.x + s.w - 46 : s.x + 46, s.y + 1);
-      ctx.rotate(onRight ? 0.13 : -0.13);
-      fillRect(ctx, -38, -10, 76, 20, tc, 1.5);
-      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-      ctx.lineWidth = 1;
-      for (let x = -28; x <= 28; x += 14) {
-        ctx.beginPath();
-        ctx.moveTo(x, -7);
-        ctx.lineTo(x, 7);
-        ctx.stroke();
-      }
-      ctx.restore();
-      strokeSlot(ctx, s, withAlpha(p.ink, 0.15), 1, a.frame.slotRadius);
-    });
-    setFont(ctx, 8.3, 500, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.68);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(dateText.toUpperCase(), 34, ft + avail * 0.5);
-    ctx.textAlign = 'right';
-    ctx.fillText('POSEA · BUKU TEMPEL', 530, ft + avail * 0.5);
-    drawFlower(ctx, 556, ft + avail * 0.45 - 3, 11, withAlpha('#C99C9A', 0.88), withAlpha(p.accent, 0.96));
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 10. Warung Manis                                                    */
-/* ------------------------------------------------------------------ */
-const warungManis: FrameDef = {
-  id: 'warung-manis',
-  name: 'Warung Manis',
-  category: 'cute',
-  categoryLabel: 'Cute',
-  blurb: 'Label warung nostalgia dengan stempel bulat, daftar belanja, dan pita gingham.',
-  layouts: ['polaroid1', 'strip4', 'grid6'],
-  primaryLayout: 'polaroid1',
-  palettes: ['putih', 'rose', 'sage', 'champagne'],
-  slotRadius: 8,
-  sampleTitle: 'Warung Manis',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateText, dateShort } = a;
-    const paper = mix(p.bg, '#FBF6EC', 0.35);
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, 600, a.D);
-    roundRectPath(ctx, 14, 14, 572, a.D - 28, 18);
-    ctx.strokeStyle = withAlpha(p.ink, 0.38);
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    roundRectPath(ctx, 22, 22, 556, a.D - 44, 12);
-    ctx.strokeStyle = withAlpha(p.ink, 0.2);
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 4]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    if (layout.id === 'polaroid1') return;
-    if (compact(layout)) {
-      fitText(ctx, title, 34, 49, 360, 36, 700, 'serif', { color: p.ink, min: 18 });
-      setFont(ctx, 8.2, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(`POSEA · ${dateShort}`, 566, 45);
-    } else {
-      fitText(ctx, title, 34, 70, 360, 42, 700, 'serif', { color: p.ink, min: 20 });
-      setFont(ctx, 8.2, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('POSEA STUDIO', 566, 48);
-      ctx.fillStyle = withAlpha(p.ink, 0.68);
-      ctx.fillText(dateText.toUpperCase(), 566, 64);
-    }
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, title, dateShort } = a;
-    const paper = mix(p.bg, '#FBF6EC', 0.35);
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    if (layout.id === 'polaroid1') {
-      const s = layout.slots[0];
-      pill(ctx, 'POSEA · KENANGAN LOKAL', s.x + 14, s.y + 14, 8, p.bg, p.ink);
-      strokeSlot(ctx, s, withAlpha(p.ink, 0.22), 1, a.frame.slotRadius);
-      fitText(ctx, title, 40, ft + 54, 350, 38, 700, 'serif', { color: p.ink, min: 20 });
-      setFont(ctx, 8.2, 600, 'mono');
-      ctx.fillStyle = p.accent;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('SATU POSA, BANYAK CERITA', 40, ft + 74);
-      const items: [string, string][] = [
-        ['1× senyum manis', 'gratis'],
-        ['1× pose canggung', 'bonus'],
-      ];
-      items.forEach(([left, right], i) => {
-        const y = ft + 98 + i * 16;
-        setFont(ctx, 9.2, 500, 'mono');
-        ctx.fillStyle = withAlpha(p.ink, 0.84);
-        ctx.textAlign = 'left';
-        ctx.fillText(left, 40, y);
-        const lw = ctx.measureText(left).width;
-        ctx.textAlign = 'right';
-        ctx.fillText(right, 432, y);
-        const rw = ctx.measureText(right).width;
-        ctx.save();
-        ctx.strokeStyle = withAlpha(p.ink, 0.35);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([1, 5]);
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(40 + lw + 8, y - 3);
-        ctx.lineTo(432 - rw - 8, y - 3);
-        ctx.stroke();
-        ctx.restore();
-      });
-      drawStamp(ctx, 512, ft + 94, 44, p.accent, paper);
-      gingham(ctx, 30, D - 28, 540, 10, p);
-    } else {
-      dashedLine(ctx, 30, 570, ft + 8, withAlpha(p.ink, 0.36), 1, [4, 4]);
-      setFont(ctx, 8.8, 500, 'mono');
-      ctx.fillStyle = withAlpha(p.ink, 0.84);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('1× senyum manis  ·  1× tatapan hangat', 36, ft + avail * 0.46);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = withAlpha(p.ink, 0.68);
-      ctx.fillText(dateShort, 498, ft + avail * 0.46);
-      drawStamp(ctx, 536, ft + avail * 0.36, 24, p.accent, paper);
-      gingham(ctx, 30, D - 26, 540, 8, p);
-      layout.slots.forEach((s) => strokeSlot(ctx, s, withAlpha(p.ink, 0.18), 1, a.frame.slotRadius));
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 11. Pita Klasik                                                     */
-/* ------------------------------------------------------------------ */
-const pitaKlasik: FrameDef = {
-  id: 'pita-klasik',
-  name: 'Pita Klasik',
-  category: 'klasik',
-  categoryLabel: 'Klasik',
-  blurb: 'Photostrip putih minimalis dengan monogram kecil dan tanggal di kaki strip.',
-  layouts: ['strip4', 'strip3', 'grid4'],
-  primaryLayout: 'strip4',
-  palettes: ['putih', 'sage', 'rose', 'champagne', 'graphite'],
-  slotRadius: 10,
-  sampleTitle: 'Posea',
-  back(a) {
-    const { ctx, layout, palette: p, title, dateShort } = a;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, 600, a.D);
-    const top = layout.slots[0].y;
-    const c = compact(layout);
-    drawMark(ctx, 38, c ? 31 : 44, c ? 9 : 12, p.accent);
-    fitText(ctx, title, c ? 56 : 60, c ? 43 : 59, 380, c ? 28 : 38, 600, 'serif', {
-      color: p.ink,
-      min: 15,
-    });
-    setFont(ctx, 8.4, 600, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.64);
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(dateShort, 564, c ? 40 : 50);
-    if (!c) fillRect(ctx, 36, top - 16, 528, 1, withAlpha(p.ink, 0.25));
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, dateText } = a;
-    slotLine(ctx, a);
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    const base = ft + (avail >= 96 ? 40 : 36);
-    hline(ctx, 250, 276, base - 8, withAlpha(p.ink, 0.36), 1);
-    hline(ctx, 324, 350, base - 8, withAlpha(p.ink, 0.36), 1);
-    setFont(ctx, 26, 600, 'serif');
-    ctx.fillStyle = p.ink;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('Posea', 300, base);
-    setFont(ctx, 8, 500, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.64);
-    ctx.fillText(dateText.toUpperCase(), 300, base + 18);
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* 12. Resi Kenangan                                                   */
-/* ------------------------------------------------------------------ */
-const resiKenangan: FrameDef = {
-  id: 'resi-kenangan',
-  name: 'Resi Kenangan',
-  category: 'klasik',
-  categoryLabel: 'Klasik',
-  blurb: 'Struk panjang berisi “1× senyum, 2× tawa”, garis putus-putus, dan total kenangan.',
-  layouts: ['strip4', 'strip3', 'grid4'],
-  primaryLayout: 'strip4',
-  palettes: ['putih', 'rose', 'sage', 'champagne'],
-  slotRadius: 4,
-  sampleTitle: 'Resi Kenangan',
-  back(a) {
-    const { ctx, palette: p, title } = a;
-    const paper = mix(p.bg, '#FFFDF8', 0.55);
-    ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, 600, a.D);
-    setFont(ctx, 8.2, 600, 'mono');
-    ctx.fillStyle = p.accent;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('POSEA STUDIO', 300, 22);
-    fitText(ctx, title, 300, 48, 480, 30, 700, 'sans', { color: p.ink, align: 'center', min: 16 });
-    dashedLine(ctx, 28, 572, 62, withAlpha(p.ink, 0.45), 1, [5, 5]);
-  },
-  front(a) {
-    const { ctx, D, layout, palette: p, title, dateShort } = a;
-    const ft = footerTop(layout);
-    const avail = D - ft;
-    const tight = avail < 100;
-    dashedLine(ctx, 28, 572, ft + 8, withAlpha(p.ink, 0.45), 1, [5, 5]);
-    const rows: [string, string][] = [
-      ['1× senyum', 'tawa'],
-      ['1× pose', 'gratis'],
-      ['TOTAL', 'kenangan'],
-    ];
-    rows.forEach(([left, right], i) => {
-      const y = ft + (tight ? 22 : 25) + i * (tight ? 12 : 13.5);
-      const total = i === 2;
-      setFont(ctx, total ? (tight ? 8.8 : 9.4) : tight ? 8.3 : 8.9, total ? 700 : 500, 'mono');
-      ctx.fillStyle = total ? p.ink : withAlpha(p.ink, 0.84);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(left, 36, y);
-      const lw = ctx.measureText(left).width;
-      ctx.textAlign = 'right';
-      ctx.fillText(right, 508, y);
-      const rw = ctx.measureText(right).width;
-      ctx.save();
-      ctx.strokeStyle = withAlpha(p.ink, 0.36);
-      ctx.lineWidth = 1;
-      ctx.setLineDash([1, 5]);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(36 + lw + 8, y - 3);
-      ctx.lineTo(508 - rw - 8, y - 3);
-      ctx.stroke();
-      ctx.restore();
-    });
-    const by = ft + avail - (tight ? 31 : 37);
-    barcode(ctx, 478, by, 86, 18, withAlpha(p.ink, 0.82), title);
-    setFont(ctx, 7.3, 500, 'mono');
-    ctx.fillStyle = withAlpha(p.ink, 0.7);
-    ctx.textAlign = 'left';
-    ctx.fillText(`TERIMA KASIH SUDAH BERGAYA · ${dateShort}`, 36, by + 10);
-    slotLine(ctx, a);
-  },
-};
 
 export const FRAMES: FrameDef[] = [
-  kabarPagi,
-  tabloidMalam,
-  laguPilihan,
-  sampulAlbum,
-  sampul,
-  tiket,
-  arsip35mm,
-  polaroid,
-  bukuTempel,
-  warungManis,
-  pitaKlasik,
-  resiKenangan,
-  ...Y2K_PACK,
-  ...KOREA_PACK,
-  ...FILM_PACK,
-  ...STUDIO_PACK,
-  ...CHROME_PACK,
-  ...ZINE_PACK,
-  ...POPART_PACK,
-  ...DOODLE_PACK,
+  makeOverlayFrame({
+    id: 'nct-chrome',
+    name: 'NCT Chrome',
+    category: 'y2k',
+    blurb: 'Strip monokrom Y2K dengan aksen krom cair dan papan catur.',
+    aspect: 0.4091614906832298,
+    slots: [
+      { x: 0.10436432637571158, y: 0.03260869565217391, w: 0.7912713472485768, h: 0.19487577639751552 },
+      { x: 0.10246679316888045, y: 0.25854037267080743, w: 0.793168880455408, h: 0.18633540372670807 },
+      { x: 0.08349146110056926, y: 0.4751552795031056, w: 0.8102466793168881, h: 0.20108695652173914 },
+      { x: 0.10246679316888045, y: 0.6925465838509317, w: 0.8235294117647058, h: 0.21428571428571427 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'denim-arch',
+    name: 'Denim Arch',
+    category: 'korea',
+    blurb: 'Strip denim jahitan putih dengan pita mutiara dan jendela melengkung.',
+    aspect: 0.3364406779661017,
+    slots: [
+      { x: 0.1385390428211587, y: 0.048305084745762714, w: 0.7304785894206549, h: 0.29152542372881357 },
+      { x: 0.13350125944584382, y: 0.3576271186440678, w: 0.7380352644836272, h: 0.29152542372881357 },
+      { x: 0.1385390428211587, y: 0.6677966101694915, w: 0.7355163727959698, h: 0.2864406779661017 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'floral-sixteen',
+    name: 'Floral Sixteen',
+    category: 'cute',
+    blurb: 'Kertas krem berbunga dengan bingkai scallop pink vintage.',
+    aspect: 0.3382066276803119,
+    slots: [
+      { x: 0.09221902017291066, y: 0.11988304093567251, w: 0.829971181556196, h: 0.16569200779727095 },
+      { x: 0.09221902017291066, y: 0.30116959064327486, w: 0.829971181556196, h: 0.16569200779727095 },
+      { x: 0.09221902017291066, y: 0.48148148148148145, w: 0.829971181556196, h: 0.16569200779727095 },
+      { x: 0.09221902017291066, y: 0.6617933723196882, w: 0.829971181556196, h: 0.16666666666666666 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'denim-hearts',
+    name: 'Denim Hearts',
+    category: 'cute',
+    blurb: 'Denim patch jendela hati dengan boneka beruang, stroberi, dan renda.',
+    aspect: 0.3325740318906606,
+    slots: [
+      { x: 0.1506849315068493, y: 0.05466970387243736, w: 0.702054794520548, h: 0.214123006833713 },
+      { x: 0.1506849315068493, y: 0.35079726651480636, w: 0.702054794520548, h: 0.23348519362186787 },
+      { x: 0.1506849315068493, y: 0.6651480637813212, w: 0.702054794520548, h: 0.21298405466970388 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'good-vibes-denim',
+    name: 'Good Vibes Denim',
+    category: 'korea',
+    blurb: 'Denim gelap jahitan kuning dan bintang retro.',
+    aspect: 0.329971181556196,
+    slots: [
+      { x: 0.08733624454148471, y: 0.09510086455331412, w: 0.8427947598253275, h: 0.2017291066282421 },
+      { x: 0.08733624454148471, y: 0.3515850144092219, w: 0.8427947598253275, h: 0.2017291066282421 },
+      { x: 0.08733624454148471, y: 0.6109510086455331, w: 0.8471615720524017, h: 0.2017291066282421 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mini-albums-denim',
+    name: 'Mini Albums Denim',
+    category: 'korea',
+    blurb: 'Denim renda putih dengan tiga jendela oval manis.',
+    aspect: 0.33429394812680113,
+    slots: [
+      { x: 0.05603448275862069, y: 0.0893371757925072, w: 0.896551724137931, h: 0.1988472622478386 },
+      { x: 0.05603448275862069, y: 0.3256484149855908, w: 0.896551724137931, h: 0.2017291066282421 },
+      { x: 0.0603448275862069, y: 0.569164265129683, w: 0.8922413793103449, h: 0.1930835734870317 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'little-moments-denim',
+    name: 'Little Moments Denim',
+    category: 'korea',
+    blurb: 'Denim biru muda cerah dengan bintang kotak-kotak.',
+    aspect: 0.3357348703170029,
+    slots: [
+      { x: 0.060085836909871244, y: 0.1642651296829971, w: 0.8927038626609443, h: 0.20028818443804033 },
+      { x: 0.060085836909871244, y: 0.4020172910662824, w: 0.8927038626609443, h: 0.21613832853025935 },
+      { x: 0.060085836909871244, y: 0.6268011527377522, w: 0.8927038626609443, h: 0.21181556195965417 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'ineco-y2k',
+    name: 'Hot Girl i-neco',
+    category: 'y2k',
+    blurb: 'Denim Y2K dengan bintang glitter pink, rantai perak, dan maskot boneka.',
+    aspect: 0.3456998313659359,
+    slots: [
+      { x: 0.07804878048780488, y: 0.03372681281618887, w: 0.8780487804878049, h: 0.22934232715008432 },
+      { x: 0.1024390243902439, y: 0.26138279932546377, w: 0.8195121951219512, h: 0.16188870151770657 },
+      { x: 0.1024390243902439, y: 0.4974704890387858, w: 0.8536585365853658, h: 0.13490725126475547 },
+      { x: 0.1073170731707317, y: 0.7251264755480608, w: 0.7951219512195122, h: 0.11804384485666104 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'celestial-clouds',
+    name: 'Celestial Clouds',
+    category: 'aesthetic',
+    blurb: 'Langit malam ungu dengan awan keemasan dan bintang.',
+    aspect: 0.3448275862068966,
+    slots: [
+      { x: 0.08857142857142856, y: 0.033497536945812804, w: 0.8257142857142857, h: 0.23645320197044334 },
+      { x: 0.07142857142857142, y: 0.30049261083743845, w: 0.8571428571428571, h: 0.24532019704433497 },
+      { x: 0.07142857142857142, y: 0.5724137931034483, w: 0.8571428571428571, h: 0.2413793103448276 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'boom-dark',
+    name: 'Boom Dark Y2K',
+    category: 'y2k',
+    blurb: 'Strip hitam grunge dengan stiker BOOM!, bulan sabit, dan gelombang suara.',
+    aspect: 0.350210970464135,
+    slots: [
+      { x: 0.13855421686746988, y: 0.05485232067510549, w: 0.7289156626506024, h: 0.18565400843881857 },
+      { x: 0.12048192771084337, y: 0.31223628691983124, w: 0.7469879518072289, h: 0.19198312236286919 },
+      { x: 0.12650602409638553, y: 0.5506329113924051, w: 0.7409638554216867, h: 0.17932489451476794 },
+      { x: 0.10240963855421686, y: 0.7763713080168776, w: 0.7831325301204819, h: 0.20042194092827004 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'newjeans-os',
+    name: 'NewJeans Retro OS',
+    category: 'korea',
+    blurb: 'Jendela OS retro biru langit dengan bingkai hati dan ilustrasi chibi.',
+    aspect: 0.4020618556701031,
+    slots: [
+      { x: 0.11282051282051282, y: 0.2865979381443299, w: 0.6564102564102564, h: 0.1958762886597938 },
+      { x: 0.15384615384615385, y: 0.488659793814433, w: 0.6256410256410256, h: 0.1979381443298969 },
+      { x: 0.18974358974358974, y: 0.7298969072164948, w: 0.6666666666666666, h: 0.21649484536082475 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'tomorrow-wings',
+    name: 'Tomorrow Wings',
+    category: 'y2k',
+    blurb: 'Strip biru es Y2K dengan gitar elektrik, rantai, dan tipografi krom.',
+    aspect: 0.3273809523809524,
+    slots: [
+      { x: 0.03636363636363636, y: 0.027777777777777776, w: 0.9151515151515152, h: 0.19047619047619047 },
+      { x: 0.03636363636363636, y: 0.25992063492063494, w: 0.9151515151515152, h: 0.18253968253968253 },
+      { x: 0.03636363636363636, y: 0.48214285714285715, w: 0.9151515151515152, h: 0.18452380952380953 },
+      { x: 0.03636363636363636, y: 0.7043650793650794, w: 0.9151515151515152, h: 0.1865079365079365 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'pretty-pop',
+    name: 'Pretty Pop',
+    category: 'korea',
+    blurb: 'Kolase ceria penuh warna dengan stiker bintang dan hati pop-art.',
+    aspect: 0.3333333333333333,
+    slots: [
+      { x: 0.13043478260869565, y: 0.059782608695652176, w: 0.7364130434782609, h: 0.22554347826086957 },
+      { x: 0.14673913043478262, y: 0.32608695652173914, w: 0.7092391304347826, h: 0.24547101449275363 },
+      { x: 0.15217391304347827, y: 0.6086956521739131, w: 0.7038043478260869, h: 0.24547101449275363 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'y2k-rhinestone',
+    name: 'Y2K Rhinestone',
+    category: 'y2k',
+    blurb: 'Krom cair gelap dengan bingkai berlian, pita metalik, dan bintang.',
+    aspect: 0.4797297297297297,
+    slots: [
+      { x: 0.11267605633802817, y: 0.05574324324324324, w: 0.7746478873239436, h: 0.25 },
+      { x: 0.11267605633802817, y: 0.36317567567567566, w: 0.7746478873239436, h: 0.2533783783783784 },
+      { x: 0.11267605633802817, y: 0.6706081081081081, w: 0.7746478873239436, h: 0.2516891891891892 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'purple-star-zine',
+    name: 'Purple Star Zine',
+    category: 'y2k',
+    layout: 'strip3',
+    blurb: 'Strip ungu kolase zine dengan corat-coret bintang rock dan tulisan Star.',
+    aspect: 0.3639304488475536,
+    slots: [
+      { x: 0.1671, y: 0.0589, w: 0.6632, h: 0.2217 },
+      { x: 0.1671, y: 0.3115, w: 0.6632, h: 0.2217 },
+      { x: 0.1671, y: 0.5688, w: 0.6632, h: 0.2226 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'woozi-2x2',
+    name: 'Woozi 2×2',
+    category: 'korea',
+    layout: 'grid4',
+    blurb: 'Grid 2×2 hitam neon dengan coretan pastel dan aksen pita kartu.',
+    aspect: 0.6701414743112435,
+    slots: [
+      { x: 0.0387, y: 0.1023, w: 0.4172, h: 0.4193 },
+      { x: 0.5419, y: 0.1023, w: 0.4151, h: 0.4193 },
+      { x: 0.0409, y: 0.4798, w: 0.4172, h: 0.4193 },
+      { x: 0.5419, y: 0.4798, w: 0.4151, h: 0.4193 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mothinity-cloud-2x2',
+    name: 'Mothinity Cloud 2×2',
+    category: 'cute',
+    layout: 'grid4',
+    blurb: 'Grid 2×2 hitam putih dengan awan lembut, balon chat, dan karakter menggemaskan.',
+    aspect: 0.7234726688102894,
+    slots: [
+      { x: 0.0553, y: 0.1467, w: 0.4101, h: 0.3 },
+      { x: 0.5161, y: 0.1467, w: 0.4332, h: 0.3 },
+      { x: 0.0553, y: 0.5167, w: 0.4101, h: 0.36 },
+      { x: 0.5161, y: 0.5167, w: 0.4332, h: 0.36 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mothinity-mono-4',
+    name: 'Mothinity Mono 4',
+    category: 'cute',
+    layout: 'strip4',
+    blurb: 'Strip 4 pose monokrom dengan motif awan dan stiker kelinci chibi.',
+    aspect: 0.36809815950920244,
+    slots: [
+      { x: 0.1062, y: 0.0684, w: 0.7965, h: 0.2085 },
+      { x: 0.1062, y: 0.2769, w: 0.7965, h: 0.1759 },
+      { x: 0.1062, y: 0.4984, w: 0.7965, h: 0.2085 },
+      { x: 0.1062, y: 0.7166, w: 0.7965, h: 0.1987 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mothinity-twin-3',
+    name: 'Mothinity Twin 3',
+    category: 'cute',
+    layout: 'strip3',
+    blurb: 'Strip 3 pose ilustratif monokrom penuh detail kelinci dan mata komik.',
+    aspect: 0.36809815950920244,
+    slots: [
+      { x: 0.1062, y: 0.1173, w: 0.7965, h: 0.1726 },
+      { x: 0.115, y: 0.3779, w: 0.7876, h: 0.228 },
+      { x: 0.115, y: 0.6515, w: 0.7876, h: 0.215 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mothinity-dark-2x2',
+    name: 'Mothinity Dark 2×2',
+    category: 'aesthetic',
+    layout: 'grid4',
+    blurb: 'Grid 2×2 bergaya dark-cute monokrom dengan maskot duo di bagian bawah.',
+    aspect: 0.7358953393295176,
+    slots: [
+      { x: 0.0575, y: 0.1466, w: 0.4292, h: 0.3713 },
+      { x: 0.5221, y: 0.1466, w: 0.4248, h: 0.3713 },
+      { x: 0.0575, y: 0.5179, w: 0.4292, h: 0.3583 },
+      { x: 0.5221, y: 0.5179, w: 0.4248, h: 0.3583 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'mothinity-angel-3x2',
+    name: 'Mothinity Angel 3×2',
+    category: 'aesthetic',
+    layout: 'grid6',
+    blurb: 'Kolase horizontal 6 pose dengan karakter sayap malaikat monokrom.',
+    aspect: 1.4201183431952662,
+    slots: [
+      { x: 0.0662, y: 0.1436, w: 0.2753, h: 0.3911 },
+      { x: 0.3589, y: 0.1436, w: 0.2787, h: 0.3911 },
+      { x: 0.6585, y: 0.1436, w: 0.2718, h: 0.3911 },
+      { x: 0.0662, y: 0.5693, w: 0.2753, h: 0.396 },
+      { x: 0.3589, y: 0.5693, w: 0.2753, h: 0.396 },
+      { x: 0.6585, y: 0.5693, w: 0.2718, h: 0.396 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'rockstar-kitty',
+    name: 'Rockstar Kitty',
+    category: 'y2k',
+    layout: 'strip4',
+    blurb: 'Strip punk pink-hitam dengan siluet kepala kucing, petir, dan gitar.',
+    aspect: 0.3345724907063197,
+    slots: [
+      { x: 0.0909, y: 0.0456, w: 0.8523, h: 0.1711 },
+      { x: 0.0625, y: 0.2357, w: 0.8807, h: 0.2053 },
+      { x: 0.0625, y: 0.4354, w: 0.8807, h: 0.2186 },
+      { x: 0.0625, y: 0.6692, w: 0.8807, h: 0.2072 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'kaytran-red',
+    name: 'Kaytran Red Film',
+    category: 'korea',
+    layout: 'strip4',
+    blurb: 'Strip film noir merah-hitam dengan jendela bundar dan ikon headphone.',
+    aspect: 0.31790886612504415,
+    slots: [
+      { x: 0.0854, y: 0.0335, w: 0.8291, h: 0.1853 },
+      { x: 0.0854, y: 0.2444, w: 0.8342, h: 0.1997 },
+      { x: 0.0854, y: 0.4633, w: 0.8342, h: 0.2029 },
+      { x: 0.0854, y: 0.6837, w: 0.8342, h: 0.1933 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'heart-strike',
+    name: 'Heart Strike 2×2',
+    category: 'korea',
+    layout: 'grid4',
+    blurb: 'Grid 2×2 putih sketsa dengan bentuk telinga kucing, hati, persegi, dan oval.',
+    aspect: 0.6813020439061317,
+    slots: [
+      { x: 0.0641, y: 0.0983, w: 0.4199, h: 0.4148 },
+      { x: 0.5128, y: 0.1092, w: 0.4167, h: 0.4039 },
+      { x: 0.0641, y: 0.5284, w: 0.4199, h: 0.4148 },
+      { x: 0.5128, y: 0.5284, w: 0.4135, h: 0.4105 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'movie-ticket',
+    name: 'Movie Ticket',
+    category: 'aesthetic',
+    layout: 'strip4',
+    blurb: 'Tiket bioskop klasik cokelat-krem berpinggir perangko dengan 4 bingkai.',
+    aspect: 0.35545023696682465,
+    slots: [
+      { x: 0.1517, y: 0.1875, w: 0.7138, h: 0.1728 },
+      { x: 0.1517, y: 0.3701, w: 0.7138, h: 0.1765 },
+      { x: 0.1517, y: 0.5515, w: 0.7138, h: 0.1765 },
+      { x: 0.1517, y: 0.7341, w: 0.7138, h: 0.1765 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'woodz-comic',
+    name: 'Woodz Comic',
+    category: 'korea',
+    layout: 'strip3',
+    blurb: 'Strip komik berwarna ceria dengan karakter topi oranye dan ilustrasi dinamis.',
+    aspect: 0.3333333333333333,
+    slots: [
+      { x: 0.1141, y: 0.0951, w: 0.7908, h: 0.2047 },
+      { x: 0.1141, y: 0.3424, w: 0.7908, h: 0.202 },
+      { x: 0.1141, y: 0.5924, w: 0.7908, h: 0.202 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'woodz-chalk',
+    name: 'Woodz Chalk',
+    category: 'aesthetic',
+    layout: 'strip3',
+    blurb: 'Strip papan tulis hitam minimalis dengan sketsa kapur putih dan bola.',
+    aspect: 0.3333333333333333,
+    slots: [
+      { x: 0.125, y: 0.0951, w: 0.7853, h: 0.2047 },
+      { x: 0.125, y: 0.3424, w: 0.7853, h: 0.202 },
+      { x: 0.125, y: 0.5924, w: 0.7853, h: 0.202 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'retro-1990s',
+    name: 'Retro 1990s',
+    category: 'aesthetic',
+    layout: 'strip4',
+    blurb: 'Strip retro marun-kuning kotak catur dengan kamera klasik, bola biliar, dan karcis.',
+    aspect: 0.3301540719002201,
+    slots: [
+      { x: 0.1753, y: 0.1176, w: 0.6494, h: 0.1556 },
+      { x: 0.1753, y: 0.296, w: 0.6494, h: 0.1546 },
+      { x: 0.1753, y: 0.4696, w: 0.6494, h: 0.1556 },
+      { x: 0.1753, y: 0.6423, w: 0.6494, h: 0.1575 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'heroes-red-2x3',
+    name: 'Heroes Red 2×3',
+    category: 'korea',
+    layout: 'grid6',
+    blurb: 'Grid 2×3 merah band rock dengan bingkai hati di tengah dan ilustrasi chibi.',
+    aspect: 0.6671608598962194,
+    slots: [
+      { x: 0.0665, y: 0.0536, w: 0.4072, h: 0.2477 },
+      { x: 0.5208, y: 0.0536, w: 0.41, h: 0.2477 },
+      { x: 0.0665, y: 0.3364, w: 0.4072, h: 0.2477 },
+      { x: 0.5208, y: 0.3364, w: 0.41, h: 0.2477 },
+      { x: 0.0665, y: 0.6192, w: 0.4072, h: 0.2495 },
+      { x: 0.5208, y: 0.6192, w: 0.41, h: 0.2495 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'genic-black-2x2',
+    name: 'Genic Graffiti 2×2',
+    category: 'y2k',
+    layout: 'grid4',
+    blurb: 'Grid 2×2 street graffiti hitam dengan tulang punggung krom cair yang edgy.',
+    aspect: 0.6844106463878327,
+    slots: [
+      { x: 0.035, y: 0.0455, w: 0.4353, h: 0.4043 },
+      { x: 0.5297, y: 0.0455, w: 0.4353, h: 0.4043 },
+      { x: 0.035, y: 0.4749, w: 0.4353, h: 0.4055 },
+      { x: 0.5297, y: 0.4749, w: 0.4353, h: 0.4055 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'hirono-polaroid',
+    name: 'Hirono Sketch',
+    category: 'cute',
+    layout: 'strip4',
+    blurb: 'Strip garis biru pastel hangat dengan ilustrasi buku cerita dan kucing lucu.',
+    aspect: 0.338855421686747,
+    slots: [
+      { x: 0.1643, y: 0.0486, w: 0.6748, h: 0.1611 },
+      { x: 0.1643, y: 0.2583, w: 0.6748, h: 0.1611 },
+      { x: 0.1643, y: 0.468, w: 0.6748, h: 0.1623 },
+      { x: 0.1643, y: 0.6777, w: 0.6748, h: 0.1623 },
+    ],
+  }),
+  makeOverlayFrame({
+    id: 'one-fine-day',
+    name: 'One Fine Day',
+    category: 'cute',
+    layout: 'strip3',
+    blurb: 'Strip biru dongker dengan tipografi gelembung pink, bintang mungil, dan kucing mengintip.',
+    aspect: 0.3290676416819013,
+    slots: [
+      { x: 0.0769, y: 0.1747, w: 0.8615, h: 0.2278 },
+      { x: 0.0769, y: 0.4278, w: 0.8615, h: 0.243 },
+      { x: 0.0769, y: 0.6962, w: 0.8615, h: 0.2051 },
+    ],
+  }),
 ];
+
+export const DEFAULT_FRAME_ID = FRAMES[0].id;
 
 export const FRAME_MAP: Record<string, FrameDef> = Object.fromEntries(FRAMES.map((f) => [f.id, f]));
 
@@ -1219,5 +502,27 @@ export function framesForLayout(layoutId: string): FrameDef[] {
   return FRAMES.filter((f) => (f.layouts as string[]).includes(layoutId));
 }
 
-// Re-export for convenience in canvas modules.
+export function layoutForFrame(frame: FrameDef): LayoutDef {
+  const base = LAYOUTS[frame.primaryLayout];
+  if (!frame.overlayAspect || !frame.overlaySlots?.length) {
+    return base;
+  }
+  const width = 600;
+  const height = Math.round(width / frame.overlayAspect);
+  return {
+    id: frame.primaryLayout,
+    name: LAYOUT_LABELS[frame.primaryLayout] ?? base.name,
+    poses: frame.overlaySlots.length,
+    width,
+    height,
+    aspect: frame.overlayAspect,
+    slots: frame.overlaySlots.map((r) => ({
+      x: r.x * width,
+      y: r.y * height,
+      w: r.w * width,
+      h: r.h * height,
+    })),
+  };
+}
+
 export { MONO, SANS, SERIF };

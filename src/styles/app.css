@@ -1894,6 +1894,16 @@
   color: var(--muted);
   padding-left: 4px;
 }
+.result-gif-style {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.result-gif-style .segmented {
+  flex: none;
+}
 .result-secondary-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { ArrowRight, Camera, Check, ImagePlus, Info, RotateCcw } from 'lucide-react';
 import { CompositionCanvas, type CompositionBase } from '../components/CompositionCanvas';
 import { FlowEmpty } from '../components/FlowEmpty';
 import { usePageTitle } from '../components/Logo';
+import { EASE_OUT, fadeUp, springGlass, staggerParent } from '../components/Motion';
 import { imageFileToDataUrl } from '../features/media/files';
 import { resolveFrameId, resolveLayout, useSession } from '../store/session';
 
@@ -24,7 +26,10 @@ export default function Review() {
   const replacePhoto = useSession((s) => s.replacePhoto);
   const clearPhotos = useSession((s) => s.clearPhotos);
 
-  const layout = useMemo(() => resolveLayout({ layoutId: layoutChoice, customFrame }), [layoutChoice, customFrame]);
+  const layout = useMemo(
+    () => resolveLayout({ layoutId: layoutChoice, frameId, customFrame }),
+    [layoutChoice, frameId, customFrame],
+  );
   const resolvedFrame = resolveFrameId({ layoutId: layoutChoice, frameId });
   const poses = layout.poses;
   const slotPhotos = useMemo(
@@ -123,11 +128,23 @@ export default function Review() {
 
       <div className="review-grid-wrap">
         <section aria-label="Daftar pose" className="review-main">
-          <div className="review-grid" data-poses={poses}>
+          <motion.div
+            className="review-grid"
+            data-poses={poses}
+            variants={staggerParent(0.06)}
+            initial="hidden"
+            animate="show"
+          >
             {slotPhotos.map((photo, i) => {
               const busy = busyIndex === i;
               return (
-                <article key={i} className={`review-tile clay${photo ? '' : ' is-empty'}`}>
+                <motion.article
+                  key={i}
+                  className={`review-tile clay${photo ? '' : ' is-empty'}`}
+                  variants={fadeUp}
+                  whileHover={{ y: -3 }}
+                  transition={springGlass}
+                >
                   <div className="review-photo">
                     {photo ? (
                       <img src={photo} alt={`Pose ${i + 1} dari ${poses}`} />
@@ -166,10 +183,10 @@ export default function Review() {
                       </Link>
                     </div>
                   </div>
-                </article>
+                </motion.article>
               );
             })}
-          </div>
+          </motion.div>
 
           <div aria-live="polite" className="review-error">
             {error && (
@@ -180,7 +197,13 @@ export default function Review() {
           </div>
         </section>
 
-        <aside className="review-side" aria-label="Pratinjau dan langkah berikutnya">
+        <motion.aside
+          className="review-side"
+          aria-label="Pratinjau dan langkah berikutnya"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: EASE_OUT, delay: 0.08 }}
+        >
           <div className="review-side-sticky">
             <div className="clay review-preview-card">
               <div className="preview-panel-head">
@@ -215,9 +238,16 @@ export default function Review() {
               )}
               <div className="review-actions">
                 {complete ? (
-                  <button type="button" className="btn btn-primary btn-lg" onClick={() => navigate('/decorate')}>
+                  <motion.button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    onClick={() => navigate('/decorate')}
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.975 }}
+                    transition={springGlass}
+                  >
                     Lanjut ke editor <ArrowRight aria-hidden="true" />
-                  </button>
+                  </motion.button>
                 ) : (
                   <Link to="/shoot?fill=1" className="btn btn-primary btn-lg">
                     Lengkapi jepretan <ArrowRight aria-hidden="true" />
@@ -239,7 +269,7 @@ export default function Review() {
               </div>
             </div>
           </div>
-        </aside>
+        </motion.aside>
       </div>
     </div>
   );

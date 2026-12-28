@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { motion } from 'motion/react';
+import { springGlass, springSnappy } from './Motion';
 import { FILTERS } from '../features/frames/filters';
 import { renderFilterPreview } from '../features/frames/engine';
 
@@ -33,6 +35,7 @@ interface Props {
 
 /** Filter tiles with real pixel-pipeline thumbnails, so the picker matches exports. */
 export function FilterPicker({ value, onChange, label = 'Filter foto' }: Props) {
+  const uid = useId();
   const [previews, setPreviews] = useState<Record<string, string>>(() => Object.fromEntries(cache));
 
   useEffect(() => {
@@ -53,25 +56,39 @@ export function FilterPicker({ value, onChange, label = 'Filter foto' }: Props) 
 
   return (
     <div className="filter-grid" role="group" aria-label={label}>
-      {FILTERS.map((f) => (
-        <button
-          key={f.id}
-          type="button"
-          className="filter-tile"
-          aria-pressed={value === f.id}
-          onClick={() => onChange(f.id)}
-          title={f.name}
-        >
-          <span className="filter-tile-art">
-            {previews[f.id] ? (
-              <img src={previews[f.id]} alt="" width={92} height={98} loading="lazy" decoding="async" />
-            ) : (
-              <span className="filter-tile-skeleton" aria-hidden="true" />
-            )}
-          </span>
-          <span className="filter-tile-name">{f.name}</span>
-        </button>
-      ))}
+      {FILTERS.map((f) => {
+        const active = value === f.id;
+        return (
+          <motion.button
+            key={f.id}
+            type="button"
+            className="filter-tile"
+            aria-pressed={active}
+            onClick={() => onChange(f.id)}
+            title={f.name}
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.95 }}
+            transition={springGlass}
+          >
+            <span className="filter-tile-art">
+              {previews[f.id] ? (
+                <img src={previews[f.id]} alt="" width={92} height={98} loading="lazy" decoding="async" />
+              ) : (
+                <span className="filter-tile-skeleton" aria-hidden="true" />
+              )}
+              {active && (
+                <motion.span
+                  layoutId={`filter-active-ring-${uid}`}
+                  className="filter-active-ring"
+                  transition={springSnappy}
+                  aria-hidden="true"
+                />
+              )}
+            </span>
+            <span className="filter-tile-name">{f.name}</span>
+          </motion.button>
+        );
+      })}
     </div>
   );
 }

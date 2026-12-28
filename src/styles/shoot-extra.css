@@ -15,6 +15,18 @@
   transform-origin: center;
 }
 
+.camera-live-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.camera-chip-live svg {
+  width: 13px;
+  height: 13px;
+  color: #f6c453;
+}
+
 /* ---------- camera toolbar under the preview ---------- */
 .camera-tools-row {
   display: flex;

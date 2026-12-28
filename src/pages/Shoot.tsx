@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Camera,
   Check,
+  CircleDot,
   FlipHorizontal2,
   FolderOpen,
   Images,
@@ -169,14 +170,20 @@ export default function Shoot() {
   const [params] = useSearchParams();
 
   const layoutChoice = useSession((s) => s.layoutId);
+  const frameId = useSession((s) => s.frameId);
   const customFrame = useSession((s) => s.customFrame);
   const photos = useSession((s) => s.photos);
   const countdown = useSession((s) => s.countdown);
+  const livePhotoOn = useSession((s) => s.livePhotoOn);
+  const setLivePhotoOn = useSession((s) => s.setLivePhotoOn);
   const replacePhoto = useSession((s) => s.replacePhoto);
   const setPhotos = useSession((s) => s.setPhotos);
   const clearPhotos = useSession((s) => s.clearPhotos);
 
-  const layout = useMemo(() => resolveLayout({ layoutId: layoutChoice, customFrame }), [layoutChoice, customFrame]);
+  const layout = useMemo(
+    () => resolveLayout({ layoutId: layoutChoice, frameId, customFrame }),
+    [layoutChoice, frameId, customFrame],
+  );
   const poses = layout.poses;
 
   const galleryMode = params.get('mode') === 'galeri';
@@ -230,6 +237,7 @@ export default function Shoot() {
   // Live values read from async loops and event handlers without stale closures.
   const mirrorRef = useRef(mirror);
   const soundRef = useRef(soundOn);
+  const liveRef = useRef(livePhotoOn);
   const effectRef = useRef<FaceEffectId>(effect);
   const facingRef = useRef<CameraFacing>('user');
   const trackerRef = useRef<FaceTracker | null>(null);
@@ -303,6 +311,9 @@ export default function Shoot() {
   useEffect(() => {
     soundRef.current = soundOn;
   }, [soundOn]);
+  useEffect(() => {
+    liveRef.current = livePhotoOn;
+  }, [livePhotoOn]);
   useEffect(() => {
     effectRef.current = effect;
   }, [effect]);
@@ -541,17 +552,50 @@ export default function Shoot() {
         if (fillMode && useSession.getState().photos[shot]) continue;
         setCurrentShot(shot);
         let cancelled = false;
-        for (let c = countdown; c >= 1; c--) {
-          if (abortRef.current) {
-            cancelled = true;
-            break;
+        const burst: string[] = [];
+        let burstTimer: number | null = null;
+
+        const captureBurstFrame = () => {
+          if (!liveRef.current || abortRef.current) return;
+          if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+          try {
+            const frameUrl = captureWithFaceEffect(
+              video,
+              mirrorRef.current,
+              600,
+              effectRef.current,
+              landmarksRef.current,
+              0.72,
+            );
+            burst.push(frameUrl);
+            if (burst.length > 8) burst.shift();
+          } catch {
+            // Best-effort Live burst; never interrupt countdown or shutter.
           }
-          setCount(c);
-          if (soundRef.current) playCountdownTick();
-          const ok = await sleepUnlessAborted(1000);
-          if (!ok) {
-            cancelled = true;
-            break;
+        };
+
+        try {
+          for (let c = countdown; c >= 1; c--) {
+            if (abortRef.current) {
+              cancelled = true;
+              break;
+            }
+            setCount(c);
+            if (soundRef.current) playCountdownTick();
+            if (liveRef.current && c <= 2 && burstTimer === null) {
+              captureBurstFrame();
+              burstTimer = window.setInterval(captureBurstFrame, 190);
+            }
+            const ok = await sleepUnlessAborted(1000);
+            if (!ok) {
+              cancelled = true;
+              break;
+            }
+          }
+        } finally {
+          if (burstTimer !== null) {
+            window.clearInterval(burstTimer);
+            burstTimer = null;
           }
         }
         if (cancelled || abortRef.current) break;
@@ -587,8 +631,9 @@ export default function Shoot() {
         await wait(140);
         if (!mountedRef.current) return;
 
+        const shotClip = liveRef.current ? burst : [];
         if (singleMode && replaceIndex !== null) {
-          replacePhoto(replaceIndex, dataUrl);
+          replacePhoto(replaceIndex, dataUrl, shotClip);
           finished = true;
           capturedShot = replaceIndex;
         } else {
@@ -596,6 +641,7 @@ export default function Shoot() {
           const base = state.photos.slice(0, poses);
           base[shot] = dataUrl;
           state.setPhotos(trimTrailingEmpty(base, poses));
+          state.setLiveClip(shot, shotClip);
           capturedShot = shot;
           // Finished when the last slot is shot or, in fill mode, no empty slot is left.
           if (shot + 1 >= poses || nextEmptySlot(useSession.getState().photos, poses) >= poses) finished = true;
@@ -639,18 +685,25 @@ export default function Shoot() {
   const applyDemoPhotos = () => {
     const source = useSession.getState();
     if (singleMode && replaceIndex !== null) {
-      replacePhoto(replaceIndex, DEMO_PHOTOS[replaceIndex % DEMO_PHOTOS.length]);
+      replacePhoto(replaceIndex, DEMO_PHOTOS[replaceIndex % DEMO_PHOTOS.length], []);
       navigate('/review');
       return;
     }
     if (fillMode) {
       const base: string[] = Array.from({ length: poses }, (_, i) => source.photos[i] ?? '');
+      const clips: string[][] = Array.from({ length: poses }, (_, i) => source.liveClips[i] ?? []);
       for (let i = 0; i < poses; i++) {
-        if (!base[i]) base[i] = DEMO_PHOTOS[i % DEMO_PHOTOS.length];
+        if (!base[i]) {
+          base[i] = DEMO_PHOTOS[i % DEMO_PHOTOS.length];
+          clips[i] = [];
+        }
       }
-      setPhotos(base);
+      setPhotos(base, clips);
     } else {
-      setPhotos(Array.from({ length: poses }, (_, i) => DEMO_PHOTOS[i % DEMO_PHOTOS.length]));
+      setPhotos(
+        Array.from({ length: poses }, (_, i) => DEMO_PHOTOS[i % DEMO_PHOTOS.length]),
+        [],
+      );
     }
     navigate('/review');
   };
@@ -665,6 +718,8 @@ export default function Shoot() {
     try {
       const source = useSession.getState();
       const base: string[] = singleMode || fillMode ? [...source.photos] : [];
+      const clips: string[][] =
+        singleMode || fillMode ? Array.from({ length: poses }, (_, i) => source.liveClips[i] ?? []) : [];
       let position = singleMode && replaceIndex !== null ? replaceIndex : base.length;
       let added = 0;
       let failed = 0;
@@ -674,6 +729,7 @@ export default function Shoot() {
         try {
           const url = await imageFileToDataUrl(file, 1600, 0.88);
           base[position] = url;
+          clips[position] = [];
           position += 1;
           added += 1;
         } catch {
@@ -689,9 +745,9 @@ export default function Shoot() {
         return;
       }
       if (singleMode && replaceIndex !== null) {
-        replacePhoto(replaceIndex, base[replaceIndex]);
+        replacePhoto(replaceIndex, base[replaceIndex], []);
       } else {
-        setPhotos(base.slice(0, poses));
+        setPhotos(base.slice(0, poses), clips.slice(0, poses));
       }
       navigate('/review');
     } catch {
@@ -714,11 +770,12 @@ export default function Shoot() {
       if (!mountedRef.current) return;
       const source = useSession.getState();
       if (singleMode && replaceIndex !== null) {
-        replacePhoto(replaceIndex, url);
+        replacePhoto(replaceIndex, url, []);
         navigate('/review');
         return;
       }
       const base: string[] = Array.from({ length: poses }, (_, i) => source.photos[i] ?? '');
+      const clips: string[][] = Array.from({ length: poses }, (_, i) => source.liveClips[i] ?? []);
       let slot = base.findIndex((p) => !p);
       if (slot < 0) {
         if (fillMode) {
@@ -727,12 +784,14 @@ export default function Shoot() {
         }
         // A finished roll in a fresh session starts over from the first pose.
         base.fill('');
+        clips.fill([]);
         slot = 0;
         clearPhotos();
       }
       base[slot] = url;
+      clips[slot] = [];
       setNormalStarted(true);
-      setPhotos(trimTrailingEmpty(base, poses));
+      setPhotos(trimTrailingEmpty(base, poses), clips);
       if (base.every(Boolean)) {
         navigate('/review');
         return;
@@ -759,6 +818,13 @@ export default function Shoot() {
     soundRef.current = next;
     setSoundOn(next);
     if (next) primeSounds();
+  };
+
+  const toggleLivePhoto = () => {
+    if (running) return;
+    const next = !liveRef.current;
+    liveRef.current = next;
+    setLivePhotoOn(next);
   };
 
   const changeShotMode = (mode: ShotMode) => {
@@ -989,9 +1055,16 @@ export default function Shoot() {
               {camera === 'live' && (
                 <>
                   <div className="camera-live-top">
-                    <span className="camera-chip">
-                      <span className="camera-dot" aria-hidden="true" /> Kamera aktif
-                    </span>
+                    <div className="camera-live-badges">
+                      <span className="camera-chip">
+                        <span className="camera-dot" aria-hidden="true" /> Kamera aktif
+                      </span>
+                      {livePhotoOn && (
+                        <span className="camera-chip camera-chip-live" title="Foto Live merekam gerak singkat sebelum jepret">
+                          <CircleDot aria-hidden="true" /> LIVE
+                        </span>
+                      )}
+                    </div>
                     <span className="camera-chip mono">
                       {Math.min(poses, nextIndex + 1)}/{poses}
                     </span>
@@ -1058,6 +1131,16 @@ export default function Shoot() {
                   >
                     {soundOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />} Suara
                   </button>
+                  <button
+                    type="button"
+                    className="chip camera-tool"
+                    aria-pressed={livePhotoOn}
+                    onClick={toggleLivePhoto}
+                    disabled={running}
+                    title="Rekam gerakan singkat sebelum foto dijepret untuk GIF Foto Live"
+                  >
+                    <CircleDot aria-hidden="true" /> Foto Live
+                  </button>
                   {canSwitchCamera && (
                     <button
                       type="button"
@@ -1071,7 +1154,8 @@ export default function Shoot() {
                   )}
                 </div>
                 <p className="camera-tools-note">
-                  {mirror ? 'Pratinjau dan hasil foto dicerminkan.' : 'Pratinjau dan hasil foto tidak dicerminkan.'}
+                  {mirror ? 'Cermin aktif' : 'Tanpa cermin'} ·{' '}
+                  {livePhotoOn ? 'Foto Live merekam gerak sebelum jepret.' : 'Foto Live dimatikan.'}
                 </p>
               </div>
 
@@ -1121,6 +1205,14 @@ export default function Shoot() {
                   onClick={() => changeShotMode('auto')}
                   disabled={running}
                 >
+                  {shotMode === 'auto' && (
+                    <motion.span
+                      layoutId="shoot-mode-pill"
+                      className="lg-seg-thumb"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
                   <Timer aria-hidden="true" /> Otomatis
                 </button>
                 <button
@@ -1129,6 +1221,14 @@ export default function Shoot() {
                   onClick={() => changeShotMode('manual')}
                   disabled={running}
                 >
+                  {shotMode === 'manual' && (
+                    <motion.span
+                      layoutId="shoot-mode-pill"
+                      className="lg-seg-thumb"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
                   <Camera aria-hidden="true" /> Manual
                 </button>
               </div>

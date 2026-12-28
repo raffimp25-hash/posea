@@ -4,6 +4,7 @@ import { MotionConfig } from 'motion/react';
 import { Toaster } from 'sonner';
 import { AppLayout } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LiquidGlassBackdrop } from './components/LiquidGlassWebGL';
 import { BRAND } from './config/brand';
 import Apps from './pages/Apps';
 import Bareng from './pages/Bareng';
@@ -50,6 +51,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion="user">
+        <LiquidGlassBackdrop />
         <HashRouter>
         <SkipLink />
         <RouteChrome>

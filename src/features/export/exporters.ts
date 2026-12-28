@@ -2,7 +2,9 @@ import { renderComposition, type RenderOptions } from '../frames/engine';
 import { MONO } from '../frames/draw-utils';
 import type { AnyLayout } from '../frames/types';
 
-export type ExportBase = Omit<RenderOptions, 'width'>;
+export type ExportBase = Omit<RenderOptions, 'width'> & {
+  liveClips?: string[][];
+};
 
 /** Sheet dimensions for a 4×6 inch print at 300 DPI. */
 export const SHEET_WIDTH = 1200;
@@ -201,17 +203,21 @@ export async function buildSheetBlob(base: ExportBase): Promise<{ blob: Blob; co
 }
 
 /* ------------------------------------------------------------------ */
-/* Animated GIF                                                        */
+/* Animated GIF (Foto Live + Slideshow)                                */
 /* ------------------------------------------------------------------ */
+export type GifStyle = 'live' | 'slideshow';
+
 export interface GifResult {
   blob: Blob;
   width: number;
   height: number;
   frames: number;
   holdMs: number;
+  usedCameraLive: boolean;
 }
 
 export interface GifOptions {
+  style?: GifStyle;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -223,29 +229,97 @@ function abortError(): Error {
 }
 
 /**
- * Renders each pose into the frame layout, then hands the pixels to a Web Worker
- * that encodes a looping GIF: a long hold per pose and two cross-fade frames at ~11 fps.
+ * Renders animated GIFs in two styles:
+ * - 'live' (default): plays pre-shutter Live Photo motion in every slot (or subtle
+ *   ease-out settle motion when photos came from the gallery) before locking onto the
+ *   crisp final photo frame for ~1.35s, just like iOS Live Photo / Korean photobooths.
+ * - 'slideshow': cycles each pose across the frame with soft cross-fade transitions.
  */
 export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise<GifResult> {
-  const { signal, onProgress } = opts;
+  const { signal, onProgress, style = 'live' } = opts;
   const poses = base.layout.slots.length;
   const width = gifWidthFor(base.layout);
   const height = Math.max(2, Math.round((width * base.layout.height) / base.layout.width));
-  const holdMs = poses <= 3 ? 1050 : poses <= 4 ? 880 : 720;
-  const transitionDelayMs = 90;
 
   const buffers: ArrayBuffer[] = [];
-  for (let i = 0; i < poses; i++) {
-    if (signal?.aborted) throw abortError();
-    // Fill every window with the same pose so the frame itself stays visible.
-    const photos: string[] = Array.from({ length: poses }, () => base.photos?.[i] ?? '');
-    const canvas = await renderComposition({ ...base, photos, width, layers: [], selectedLayerId: null });
-    if (signal?.aborted) throw abortError();
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
-    const data = ctx.getImageData(0, 0, width, height).data;
-    buffers.push(data.buffer as ArrayBuffer);
-    onProgress?.(i + 1, poses + poses * 3);
+  let delays: number[] = [];
+  let usedCameraLive = false;
+  let totalSteps = poses + poses * 3;
+  let holdMs = poses <= 3 ? 1050 : poses <= 4 ? 880 : 720;
+
+  if (style === 'live') {
+    const MOTION_FRAMES = 8;
+    const MOTION_DELAY = 115;
+    holdMs = 1350;
+    const rawClips = base.liveClips ?? [];
+    usedCameraLive = rawClips.some((c) => Array.isArray(c) && c.length > 0);
+    const stepCount = MOTION_FRAMES + 1;
+    totalSteps = stepCount * 2 + 1;
+
+    for (let s = 0; s < stepCount; s++) {
+      if (signal?.aborted) throw abortError();
+      const isFinalFreeze = s === stepCount - 1;
+      let photosForStep: string[];
+      let slotZoom = 1;
+      let slotPanX = 0;
+      let slotPanY = 0;
+
+      if (isFinalFreeze) {
+        photosForStep = Array.from({ length: poses }, (_, i) => base.photos?.[i] ?? '');
+      } else {
+        const progress = s / MOTION_FRAMES;
+        const ease = 1 - (1 - progress) * (1 - progress) * (1 - progress);
+        let anyMissingClip = false;
+        photosForStep = Array.from({ length: poses }, (_, i) => {
+          const clip = rawClips[i];
+          if (clip && clip.length > 0) {
+            const clipIdx = Math.min(clip.length - 1, Math.floor((s / MOTION_FRAMES) * clip.length));
+            return clip[clipIdx] || base.photos?.[i] || '';
+          }
+          anyMissingClip = true;
+          return base.photos?.[i] ?? '';
+        });
+        if (anyMissingClip) {
+          // Gallery / partial live slots gently glide from 1.09× down to crisp 1.00× settle.
+          slotZoom = 1 + (1 - ease) * 0.085;
+          slotPanX = (1 - ease) * 0.14;
+          slotPanY = -(1 - ease) * 0.08;
+        }
+      }
+
+      const canvas = await renderComposition({
+        ...base,
+        photos: photosForStep,
+        width,
+        selectedLayerId: null,
+        slotZoom,
+        slotPanX,
+        slotPanY,
+      });
+      if (signal?.aborted) throw abortError();
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+      const data = ctx.getImageData(0, 0, width, height).data;
+      buffers.push(data.buffer as ArrayBuffer);
+      delays.push(isFinalFreeze ? holdMs : MOTION_DELAY);
+      onProgress?.(s + 1, totalSteps);
+    }
+  } else {
+    const transitionDelayMs = 90;
+    const stepCount = poses;
+    totalSteps = stepCount + stepCount * 3;
+    for (let i = 0; i < poses; i++) {
+      if (signal?.aborted) throw abortError();
+      const photos: string[] = Array.from({ length: poses }, () => base.photos?.[i] ?? '');
+      const canvas = await renderComposition({ ...base, photos, width, layers: [], selectedLayerId: null });
+      if (signal?.aborted) throw abortError();
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+      const data = ctx.getImageData(0, 0, width, height).data;
+      buffers.push(data.buffer as ArrayBuffer);
+      delays.push(transitionDelayMs);
+      onProgress?.(i + 1, totalSteps);
+    }
   }
 
   return new Promise<GifResult>((resolve, reject) => {
@@ -255,6 +329,7 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
     }
     const worker = new Worker(new URL('./gif.worker.ts', import.meta.url), { type: 'module' });
     let settled = false;
+    const renderDone = style === 'live' ? buffers.length : poses;
     const cleanup = () => {
       worker.onmessage = null;
       worker.onerror = null;
@@ -275,7 +350,7 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
         | { type: 'done'; buffer: ArrayBuffer; frames: number }
         | { type: 'error'; message: string };
       if (data.type === 'progress') {
-        onProgress?.(poses + data.done, poses + data.total);
+        onProgress?.(renderDone + data.done, renderDone + data.total);
         return;
       }
       if (settled) return;
@@ -291,6 +366,7 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
         height,
         frames: data.frames,
         holdMs,
+        usedCameraLive,
       });
     };
     worker.onerror = () => {
@@ -300,18 +376,33 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
       reject(new Error('Pembuat GIF berhenti mendadak. Coba lagi dengan foto lebih sedikit.'));
     };
 
-    worker.postMessage(
-      {
-        type: 'encode',
-        width,
-        height,
+    if (style === 'live') {
+      worker.postMessage(
+        {
+          type: 'encodeSequence',
+          width,
+          height,
+          buffers,
+          delays,
+          paletteIndex: buffers.length - 1,
+          loopCrossfadeMs: 90,
+        },
         buffers,
-        holdMs,
-        transitionCount: 2,
-        transitionDelayMs,
-      },
-      buffers,
-    );
+      );
+    } else {
+      worker.postMessage(
+        {
+          type: 'encode',
+          width,
+          height,
+          buffers,
+          holdMs,
+          transitionCount: 2,
+          transitionDelayMs: 90,
+        },
+        buffers,
+      );
+    }
   });
 }
 

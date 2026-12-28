@@ -1,5 +1,5 @@
 import { FILTER_MAP, applyFilter, hasPixelEffect } from './filters';
-import { FRAME_MAP } from './frames';
+import { DEFAULT_FRAME_ID, FRAME_MAP } from './frames';
 import { PALETTES } from './palettes';
 import type {
   AnyLayout,
@@ -113,6 +113,11 @@ export interface RenderOptions {
   selectedLayerId?: string | null;
   date?: Date;
   demoOffset?: number;
+  /** Optional subtle camera zoom (>= 1) per slot for Live Photo motion frames. */
+  slotZoom?: number;
+  /** Normalized pan offset (-0.5..0.5) applied when slotZoom > 1. */
+  slotPanX?: number;
+  slotPanY?: number;
 }
 
 function drawCover(
@@ -121,6 +126,9 @@ function drawCover(
   w: number,
   h: number,
   focusY = 0.4,
+  zoom = 1,
+  panX = 0,
+  panY = 0,
 ): void {
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
@@ -141,6 +149,14 @@ function drawCover(
     sh = iw / br;
     sx = 0;
     sy = Math.max(0, (ih - sh) * focusY);
+  }
+  if (zoom > 1.001) {
+    const zsw = sw / zoom;
+    const zsh = sh / zoom;
+    sx = Math.max(0, Math.min(iw - zsw, sx + (sw - zsw) * (0.5 + panX)));
+    sy = Math.max(0, Math.min(ih - zsh, sy + (sh - zsh) * (0.5 + panY)));
+    sw = zsw;
+    sh = zsh;
   }
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 }
@@ -213,6 +229,9 @@ async function drawPhotoInSlot(
   img: HTMLImageElement | null,
   filter: FilterDef,
   paletteColor: string,
+  zoom = 1,
+  panX = 0,
+  panY = 0,
 ): Promise<void> {
   ctx.save();
   roundRectPath(ctx, slot.x, slot.y, slot.w, slot.h, radius);
@@ -232,7 +251,7 @@ async function drawPhotoInSlot(
     ctx.restore();
     return;
   }
-  drawCover(tctx, img, dw, dh);
+  drawCover(tctx, img, dw, dh, 0.4, zoom, panX, panY);
   if (hasPixelEffect(filter)) applyFilter(tctx, filter);
   ctx.drawImage(tmp, slot.x, slot.y, slot.w, slot.h);
   ctx.restore();
@@ -402,18 +421,8 @@ export async function renderComposition(opts: RenderOptions): Promise<HTMLCanvas
   const isCustom = layout.id === 'custom' && !!opts.customFrame && !frame;
   const title = opts.title.trim() || frame?.sampleTitle || 'Posea';
 
-  const realFrame = !isCustom ? frame ?? FRAME_MAP['pita-klasik'] : undefined;
+  const realFrame = !isCustom ? frame ?? FRAME_MAP[DEFAULT_FRAME_ID] : undefined;
   const drawTitle = realFrame ? title : opts.title.trim() || 'Posea';
-
-  // Uploaded song cover (Lagu Pilihan only): preload before the frame draws its back layer.
-  let cover: HTMLImageElement | null = null;
-  if (realFrame?.id === 'lagu-pilihan' && typeof opts.songCover === 'string' && opts.songCover.trim()) {
-    try {
-      cover = await loadImage(opts.songCover);
-    } catch {
-      cover = null;
-    }
-  }
 
   ctx.save();
   ctx.scale(u, u);
@@ -433,7 +442,7 @@ export async function renderComposition(opts: RenderOptions): Promise<HTMLCanvas
     song: opts.song,
     frame: realFrame as FrameDef,
     u,
-    cover,
+    cover: null,
   };
 
   if (isCustom && opts.customFrame) {
@@ -459,16 +468,26 @@ export async function renderComposition(opts: RenderOptions): Promise<HTMLCanvas
     }),
   );
   for (let i = 0; i < layout.slots.length; i++) {
-    await drawPhotoInSlot(ctx, u, layout.slots[i], realFrame?.slotRadius ?? 0, images[i], filter, palette.ink);
+    const z = opts.slotZoom ?? 1;
+    const px = opts.slotPanX ? opts.slotPanX * (i % 2 === 0 ? 1 : -1) : 0;
+    const py = opts.slotPanY ?? 0;
+    await drawPhotoInSlot(ctx, u, layout.slots[i], realFrame?.slotRadius ?? 0, images[i], filter, palette.ink, z, px, py);
   }
 
-  // Front decoration, or the uploaded custom PNG overlay.
+  // Front decoration, built-in cutout PNG overlay, or uploaded custom PNG overlay.
   if (isCustom && opts.customFrame) {
     try {
       const overlay = await loadImage(opts.customFrame.dataUrl);
       ctx.drawImage(overlay, 0, 0, 600, D);
     } catch {
       // The frame analysis already succeeded once, so this is only a decode hiccup.
+    }
+  } else if (realFrame?.overlaySrc) {
+    try {
+      const overlay = await loadImage(realFrame.overlaySrc);
+      ctx.drawImage(overlay, 0, 0, 600, D);
+    } catch {
+      // Overlay load failed; photos stay visible cleanly.
     }
   } else if (realFrame?.front) {
     realFrame.front(args);

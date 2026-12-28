@@ -8,6 +8,7 @@ import './styles/tokens.css';
 import './styles/landing.css';
 import './styles/app.css';
 import './styles/motion.css';
+import './styles/liquid-glass.css';
 
 initInstallPrompt();
 

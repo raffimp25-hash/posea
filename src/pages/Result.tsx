@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { FlowEmpty } from '../components/FlowEmpty';
+import { LiquidGlassLensOverlay } from '../components/LiquidGlassWebGL';
 import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
 import { celebrate } from '../lib/celebrate';
@@ -35,12 +36,15 @@ import {
   saveWithTarget,
   shareFile,
   type ExportBase,
+  type GifStyle,
 } from '../features/export/exporters';
-import { FRAME_MAP } from '../features/frames/frames';
+import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP } from '../features/frames/frames';
 import { saveHistory } from '../features/history/db';
 import { resolveFrameId, resolveLayout, useSession } from '../store/session';
 
-const SHEET_GIF_NOTE = 'GIF memuat seluruh pose bergantian dengan transisi lembut. Stiker dan teks tidak disertakan di GIF.';
+const SLIDESHOW_GIF_NOTE = 'GIF memuat seluruh pose bergantian dengan transisi lembut. Stiker dan teks tidak disertakan di GIF.';
+const LIVE_CAMERA_GIF_NOTE = 'Rekaman gerak kamera sebelum jepret diputar dulu lalu berhenti tajam di pose akhir (stiker & teks ikut tampil).';
+const LIVE_MOTION_GIF_NOTE = 'Efek gerak Foto Live diputar lembut sebelum berhenti tajam di pose akhir (stiker & teks ikut tampil).';
 /** Avoids duplicate history rows when the same result is rendered again (also tames StrictMode). */
 let lastSavedSignature = '';
 
@@ -74,19 +78,31 @@ export default function Result() {
   const songCover = useSession((s) => s.songCover);
   const customFrame = useSession((s) => s.customFrame);
   const photos = useSession((s) => s.photos);
+  const liveClips = useSession((s) => s.liveClips);
   const layers = useSession((s) => s.layers);
   const resultName = useSession((s) => s.resultName);
   const setResultName = useSession((s) => s.setResultName);
   const clearPhotos = useSession((s) => s.clearPhotos);
 
-  const layout = useMemo(() => resolveLayout({ layoutId: layoutChoice, customFrame }), [layoutChoice, customFrame]);
+  const layout = useMemo(
+    () => resolveLayout({ layoutId: layoutChoice, frameId, customFrame }),
+    [layoutChoice, frameId, customFrame],
+  );
   const resolvedFrame = resolveFrameId({ layoutId: layoutChoice, frameId });
-  const frame = FRAME_MAP[frameId] ?? FRAME_MAP['pita-klasik'];
+  const frame = FRAME_MAP[frameId] ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
   const frameName = layout.id === 'custom' ? customFrame?.name ?? 'Frame sendiri' : frame.name;
   const poses = layout.poses;
   const slotPhotos = useMemo(
     () => Array.from({ length: poses }, (_, i) => photos[i] ?? ''),
     [photos, poses],
+  );
+  const slotLiveClips = useMemo(
+    () => Array.from({ length: poses }, (_, i) => liveClips[i] ?? []),
+    [liveClips, poses],
+  );
+  const hasCameraLive = useMemo(
+    () => slotLiveClips.some((clip) => clip.length > 0),
+    [slotLiveClips],
   );
   const readyCount = slotPhotos.filter(Boolean).length;
   const canRender = photos.length > 0 && readyCount === poses && slotPhotos.length === poses;
@@ -106,6 +122,7 @@ export default function Result() {
       song: { title: songTitle, artist: songArtist },
       songCover,
       photos: slotPhotos,
+      liveClips: slotLiveClips,
       layers,
       customFrame: layout.id === 'custom' ? customFrame : null,
     }),
@@ -116,6 +133,7 @@ export default function Result() {
       layers,
       paletteId,
       resolvedFrame,
+      slotLiveClips,
       slotPhotos,
       songArtist,
       songCover,
@@ -131,6 +149,7 @@ export default function Result() {
   const [shareSupported, setShareSupported] = useState(false);
   const [busy, setBusy] = useState<'png' | 'sheet' | 'gif' | null>(null);
   const [status, setStatus] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  const [gifStyle, setGifStyle] = useState<GifStyle>('live');
   const [gifInfo, setGifInfo] = useState<{
     url: string;
     blob: Blob;
@@ -138,6 +157,8 @@ export default function Result() {
     height: number;
     frames: number;
     holdMs: number;
+    style: GifStyle;
+    usedCameraLive: boolean;
   } | null>(null);
   const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
   const [historyNote, setHistoryNote] = useState<string | null>(null);
@@ -352,6 +373,16 @@ export default function Result() {
     }
   };
 
+  const chooseGifStyle = (next: GifStyle) => {
+    if (busy || next === gifStyle) return;
+    setGifStyle(next);
+    setGifInfo(null);
+    if (gifUrlRef.current) {
+      URL.revokeObjectURL(gifUrlRef.current);
+      gifUrlRef.current = null;
+    }
+  };
+
   const createGif = async () => {
     if (busy) return;
     const filename = `${fileName}.gif`;
@@ -365,21 +396,33 @@ export default function Result() {
         setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Belum ada GIF yang dibuat.' });
         return;
       }
-      setGifProgress({ done: 0, total: poses * 4 });
+      setGifProgress({ done: 0, total: gifStyle === 'live' ? 19 : poses * 4 });
       const result = await buildGif(base, {
+        style: gifStyle,
         signal: controller.signal,
         onProgress: (done, total) => setGifProgress({ done, total }),
       });
       if (gifUrlRef.current) URL.revokeObjectURL(gifUrlRef.current);
       const url = URL.createObjectURL(result.blob);
       gifUrlRef.current = url;
-      setGifInfo({ url, blob: result.blob, width: result.width, height: result.height, frames: result.frames, holdMs: result.holdMs });
+      setGifInfo({
+        url,
+        blob: result.blob,
+        width: result.width,
+        height: result.height,
+        frames: result.frames,
+        holdMs: result.holdMs,
+        style: gifStyle,
+        usedCameraLive: result.usedCameraLive,
+      });
       await saveWithTarget(result.blob, filename, target);
       setStatus({
         tone: 'ok',
-        text: `GIF siap dan ${savedVerb(target.kind)} sebagai ${filename} (${result.width}×${result.height} px, ${result.frames} frame, ${Math.round(result.blob.size / 1024)} KB).`,
+        text: `GIF ${gifStyle === 'live' ? 'Foto Live ' : ''}siap dan ${savedVerb(target.kind)} sebagai ${filename} (${result.width}×${result.height} px, ${result.frames} frame, ${Math.round(result.blob.size / 1024)} KB).`,
       });
-      toast.success('GIF siap', { description: `${result.width}×${result.height} px · ${result.frames} frame · ${Math.round(result.blob.size / 1024)} KB` });
+      toast.success(gifStyle === 'live' ? 'GIF Foto Live siap' : 'GIF siap', {
+        description: `${result.width}×${result.height} px · ${result.frames} frame · ${Math.round(result.blob.size / 1024)} KB`,
+      });
       celebrate({ origin: { x: 0.28, y: 0.6 } });
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -474,6 +517,7 @@ export default function Result() {
         >
           <div className="result-stage-sticky">
             <div className="clay result-frame">
+              <LiquidGlassLensOverlay />
               <div className="result-tray clay-inset">
                 {rendering && (
                   <div className="result-loading" role="status">
@@ -563,29 +607,77 @@ export default function Result() {
             </span>
           </div>
 
+          <div className="result-gif-style">
+            <span className="field-label">Gaya GIF</span>
+            <div className="segmented" role="group" aria-label="Gaya animasi GIF">
+              <button
+                type="button"
+                aria-pressed={gifStyle === 'live'}
+                onClick={() => chooseGifStyle('live')}
+                disabled={busy !== null}
+              >
+                {gifStyle === 'live' && (
+                  <motion.span
+                    layoutId="gif-style-pill"
+                    className="lg-seg-thumb"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                Foto Live
+              </button>
+              <button
+                type="button"
+                aria-pressed={gifStyle === 'slideshow'}
+                onClick={() => chooseGifStyle('slideshow')}
+                disabled={busy !== null}
+              >
+                {gifStyle === 'slideshow' && (
+                  <motion.span
+                    layoutId="gif-style-pill"
+                    className="lg-seg-thumb"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                Slideshow
+              </button>
+            </div>
+          </div>
+
           <div className="result-secondary-row">
-            <button
+            <motion.button
               type="button"
               className="btn btn-secondary"
               onClick={downloadSheet}
               disabled={busy !== null || !finalCanvas}
+              whileHover={busy === null && finalCanvas ? { y: -1.5 } : undefined}
+              whileTap={busy === null && finalCanvas ? { scale: 0.97 } : undefined}
+              transition={springSnappy}
             >
               {busy === 'sheet' ? <span className="spinner" aria-hidden="true" /> : <Printer aria-hidden="true" />}
               {busy === 'sheet' ? 'Menyusun lembar…' : 'Unduh 4×6'}
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
               className="btn btn-secondary"
               onClick={createGif}
               disabled={busy !== null || !finalCanvas || gifInfo !== null}
+              whileHover={busy === null && finalCanvas && gifInfo === null ? { y: -1.5 } : undefined}
+              whileTap={busy === null && finalCanvas && gifInfo === null ? { scale: 0.97 } : undefined}
+              transition={springSnappy}
             >
               {busy === 'gif' ? <span className="spinner" aria-hidden="true" /> : <Film aria-hidden="true" />}
-              {busy === 'gif' ? 'Membuat GIF…' : gifInfo ? 'GIF sudah dibuat' : 'Buat GIF'}
-            </button>
+              {busy === 'gif' ? 'Membuat GIF…' : gifInfo ? 'GIF sudah dibuat' : gifStyle === 'live' ? 'Buat GIF Live' : 'Buat GIF'}
+            </motion.button>
           </div>
           <p className="field-hint result-specs">
-            Lembar 4×6 berukuran tepat {SHEET_WIDTH}×{SHEET_HEIGHT} px berisi dua salinan dan garis potong di tengah. GIF
-            berukuran maksimal 420 px dengan 11 fps.
+            Lembar 4×6 berukuran tepat {SHEET_WIDTH}×{SHEET_HEIGHT} px berisi dua salinan dan garis potong di tengah.{' '}
+            {gifStyle === 'live'
+              ? hasCameraLive
+                ? 'GIF Foto Live memutar rekaman gerak sebelum jepret lalu berhenti di pose akhir.'
+                : 'GIF Foto Live memutar gerak lembut sebelum berhenti tajam di pose akhir.'
+              : 'GIF Slideshow berputar antar pose dengan transisi lembut.'}
           </p>
 
           {busy === 'gif' && gifProgress && (
@@ -628,11 +720,17 @@ export default function Result() {
                 <img src={gifInfo.url} alt={`Pratinjau GIF bergerak dari hasil ${frameName}`} />
               </div>
               <div className="gif-result-copy">
-                <strong>GIF siap</strong>
+                <strong>{gifInfo.style === 'live' ? 'GIF Foto Live siap' : 'GIF siap'}</strong>
                 <span className="mono">
                   {gifInfo.width}×{gifInfo.height} px · {gifInfo.frames} frame · {Math.round(gifInfo.blob.size / 1024)} KB
                 </span>
-                <p>{SHEET_GIF_NOTE}</p>
+                <p>
+                  {gifInfo.style === 'live'
+                    ? gifInfo.usedCameraLive
+                      ? LIVE_CAMERA_GIF_NOTE
+                      : LIVE_MOTION_GIF_NOTE
+                    : SLIDESHOW_GIF_NOTE}
+                </p>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={downloadGifAgain}>
                   <Download aria-hidden="true" /> Unduh GIF lagi
                 </button>

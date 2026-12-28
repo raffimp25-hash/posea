@@ -38,6 +38,14 @@ function FlowSteps({ pathname }: { pathname: string }) {
                 </Link>
               ) : (
                 <span className="app-step-btn" aria-current={state === 'current' ? 'step' : undefined}>
+                  {state === 'current' && (
+                    <motion.span
+                      layoutId="app-step-pill"
+                      className="app-step-pill"
+                      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="app-step-dot">{i + 1}</span>
                   {step.label}
                 </span>

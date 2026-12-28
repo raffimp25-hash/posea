@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { LAYOUTS } from '../features/frames/layouts';
-import { FRAME_MAP, framesForLayout } from '../features/frames/frames';
+import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP, framesForLayout, layoutForFrame } from '../features/frames/frames';
 import type { AnyLayout, CustomFrame, DrawLayer, LayoutId, PaletteId } from '../features/frames/types';
 import { makeCustomLayout } from '../features/frames/custom';
 
@@ -20,6 +20,9 @@ export interface SessionState {
   songCover: string | null;
   customFrame: CustomFrame | null;
   photos: string[];
+  /** Pre-shutter Live Photo frames captured right before each pose (per slot index). */
+  liveClips: string[][];
+  livePhotoOn: boolean;
   layers: DrawLayer[];
   selectedLayerId: string | null;
   past: DrawLayer[][];
@@ -32,13 +35,15 @@ export interface SessionState {
   setTitle: (v: string) => void;
   setFilter: (id: string) => void;
   setCountdown: (v: 3 | 5 | 8) => void;
+  setLivePhotoOn: (v: boolean) => void;
   setSong: (title: string, artist: string) => void;
   setSongCover: (dataUrl: string | null) => void;
   applyCustomFrame: (custom: CustomFrame) => void;
   useCustomLayout: () => void;
   removeCustomFrame: () => void;
-  setPhotos: (photos: string[]) => void;
-  replacePhoto: (index: number, dataUrl: string) => void;
+  setPhotos: (photos: string[], clips?: string[][]) => void;
+  setLiveClip: (index: number, frames: string[]) => void;
+  replacePhoto: (index: number, dataUrl: string, clip?: string[]) => void;
   /** Swaps two pose photos in place; ignored when an index is missing or identical. */
   swapPhotos: (a: number, b: number) => void;
   clearPhotos: () => void;
@@ -68,8 +73,8 @@ function pushPast(state: SessionState, layers: DrawLayer[]): Pick<SessionState, 
 }
 
 export const useSession = create<SessionState>((set, get) => ({
-  layoutId: 'strip4',
-  frameId: 'pita-klasik',
+  layoutId: FRAME_MAP[DEFAULT_FRAME_ID].primaryLayout,
+  frameId: DEFAULT_FRAME_ID,
   paletteId: 'putih',
   title: '',
   filterId: 'original',
@@ -79,6 +84,8 @@ export const useSession = create<SessionState>((set, get) => ({
   songCover: null,
   customFrame: null,
   photos: [],
+  liveClips: [],
+  livePhotoOn: true,
   layers: [],
   selectedLayerId: null,
   past: [],
@@ -88,10 +95,10 @@ export const useSession = create<SessionState>((set, get) => ({
   setLayout: (id) => {
     const state = get();
     const compatible = framesForLayout(id);
-    const keep = compatible.find((f) => f.id === state.frameId) ?? compatible.find((f) => f.id === FRAME_MAP[state.frameId]?.id) ?? compatible[0];
-    const frame = keep ?? FRAME_MAP['pita-klasik'];
+    const keep = compatible.find((f) => f.id === state.frameId) ?? compatible[0];
+    const frame = keep ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
     const paletteId = frame.palettes.includes(state.paletteId) ? state.paletteId : frame.palettes[0];
-    set({ layoutId: id, frameId: frame.id, paletteId });
+    set({ layoutId: frame.primaryLayout, frameId: frame.id, paletteId });
   },
 
   setFrame: (id) => {
@@ -109,6 +116,7 @@ export const useSession = create<SessionState>((set, get) => ({
   setTitle: (v) => set({ title: v.slice(0, 28) }),
   setFilter: (id) => set({ filterId: id }),
   setCountdown: (v) => set({ countdown: v }),
+  setLivePhotoOn: (v) => set({ livePhotoOn: v }),
   setSong: (title, artist) => set({ songTitle: title.slice(0, 44), songArtist: artist.slice(0, 32) }),
   setSongCover: (dataUrl) => set({ songCover: dataUrl ? dataUrl : null }),
 
@@ -122,29 +130,39 @@ export const useSession = create<SessionState>((set, get) => ({
     const state = get();
     const next: Partial<SessionState> = { customFrame: null };
     if (state.layoutId === 'custom') {
-      const compatible = framesForLayout('strip4');
-      const frame = compatible.find((f) => f.id === state.frameId) ?? FRAME_MAP['pita-klasik'];
-      next.layoutId = 'strip4';
+      const frame = FRAME_MAP[state.frameId] ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
+      next.layoutId = frame.primaryLayout;
       next.frameId = frame.id;
       next.paletteId = frame.palettes.includes(state.paletteId) ? state.paletteId : frame.palettes[0];
     }
     set(next);
   },
 
-  setPhotos: (photos) =>
-    set({
+  setPhotos: (photos, clips) =>
+    set((state) => ({
       photos: photos.slice(0, 8),
+      liveClips: clips !== undefined ? clips.slice(0, 8) : state.liveClips.slice(0, 8),
       layers: [],
       selectedLayerId: null,
       past: [],
       future: [],
+    })),
+
+  setLiveClip: (index, frames) =>
+    set((state) => {
+      if (index < 0 || index >= 8) return state;
+      const liveClips = [...state.liveClips];
+      liveClips[index] = frames.slice(0, 12);
+      return { liveClips };
     }),
 
-  replacePhoto: (index, dataUrl) =>
+  replacePhoto: (index, dataUrl, clip) =>
     set((state) => {
       const photos = [...state.photos];
       photos[index] = dataUrl;
-      return { photos };
+      const liveClips = [...state.liveClips];
+      liveClips[index] = clip ? clip.slice(0, 12) : [];
+      return { photos, liveClips };
     }),
 
   swapPhotos: (a, b) => {
@@ -153,10 +171,13 @@ export const useSession = create<SessionState>((set, get) => ({
     if (a < 0 || b < 0 || a >= state.photos.length || b >= state.photos.length) return;
     const photos = [...state.photos];
     [photos[a], photos[b]] = [photos[b], photos[a]];
-    set({ photos });
+    const liveClips = [...state.liveClips];
+    while (liveClips.length < photos.length) liveClips.push([]);
+    [liveClips[a], liveClips[b]] = [liveClips[b], liveClips[a]];
+    set({ photos, liveClips });
   },
 
-  clearPhotos: () => set({ photos: [], layers: [], selectedLayerId: null, past: [], future: [], resultName: '' }),
+  clearPhotos: () => set({ photos: [], liveClips: [], layers: [], selectedLayerId: null, past: [], future: [], resultName: '' }),
 
   setResultName: (name) => set({ resultName: name.slice(0, 48) }),
 
@@ -316,9 +337,15 @@ export function selectStampState(layers: DrawLayer[]): { hasStamp: boolean; show
   return { hasStamp: !!stamp, showDate: stamp?.showDate ?? false, showLogo: stamp?.showLogo ?? false };
 }
 
-/** Resolves the active layout, including a custom uploaded frame when present. */
-export function resolveLayout(state: Pick<SessionState, 'layoutId' | 'customFrame'>): AnyLayout {
+/** Resolves the active layout, matching exact PNG overlay cutout geometry or custom uploaded PNG. */
+export function resolveLayout(
+  state: Pick<SessionState, 'layoutId' | 'customFrame'> & { frameId?: string },
+): AnyLayout {
   if (state.layoutId === 'custom' && state.customFrame) return makeCustomLayout(state.customFrame);
+  const frame = (state.frameId ? FRAME_MAP[state.frameId] : undefined) ?? FRAMES[0];
+  if (frame?.overlayAspect && frame.overlaySlots?.length) {
+    return layoutForFrame(frame);
+  }
   return LAYOUTS[(state.layoutId === 'custom' ? 'strip4' : state.layoutId) as LayoutId];
 }
 

@@ -3,7 +3,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -26,18 +25,18 @@ import {
   Trash,
   Type,
   Undo2,
-  Upload,
 } from 'lucide-react';
 import { CompositionCanvas, type CompositionBase } from '../components/CompositionCanvas';
 import { FilterPicker } from '../components/FilterPicker';
 import { FlowEmpty } from '../components/FlowEmpty';
+import { FrameBrowser } from '../components/FrameBrowser';
+import { LiquidGlassLensOverlay } from '../components/LiquidGlassWebGL';
 import { usePageTitle } from '../components/Logo';
-import { EASE_OUT, springSnappy } from '../components/Motion';
+import { EASE_OUT, springGlass, springSnappy } from '../components/Motion';
 import { STICKERS } from '../features/frames/engine';
-import { FRAME_MAP } from '../features/frames/frames';
+import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP } from '../features/frames/frames';
 import { PALETTES, PALETTE_LIST } from '../features/frames/palettes';
-import type { DrawLayer, PaletteId } from '../features/frames/types';
-import { imageFileToDataUrl } from '../features/media/files';
+import type { DrawLayer, LayoutId, PaletteId } from '../features/frames/types';
 import { resolveFrameId, resolveLayout, selectStampState, useSession } from '../store/session';
 import '../styles/decorate-extra.css';
 
@@ -57,14 +56,6 @@ const CAPTION_IDEAS = [
   'sore itu tidak pulang',
   'kita, versi paling bahagia',
   'simpan baik-baik ya',
-];
-
-/** Original fictional song requests for the Lagu Pilihan frame. */
-const SONG_IDEAS: { title: string; artist: string }[] = [
-  { title: 'Senja di Jendela', artist: 'Posea Studio' },
-  { title: 'Ruang Tunggu', artist: 'Biru Sore' },
-  { title: 'Pulang', artist: 'Nadin Aksara' },
-  { title: 'Lampu Kota', artist: 'Rimbun' },
 ];
 
 const TEXT_COLORS = [
@@ -150,11 +141,11 @@ export default function Decorate() {
   const past = useSession((s) => s.past);
   const future = useSession((s) => s.future);
 
+  const setLayout = useSession((s) => s.setLayout);
+  const setFrame = useSession((s) => s.setFrame);
   const setPalette = useSession((s) => s.setPalette);
   const setTitle = useSession((s) => s.setTitle);
   const setFilter = useSession((s) => s.setFilter);
-  const setSong = useSession((s) => s.setSong);
-  const setSongCover = useSession((s) => s.setSongCover);
   const swapPhotos = useSession((s) => s.swapPhotos);
   const toggleStamp = useSession((s) => s.toggleStamp);
   const addSticker = useSession((s) => s.addSticker);
@@ -168,9 +159,12 @@ export default function Decorate() {
   const undo = useSession((s) => s.undo);
   const redo = useSession((s) => s.redo);
 
-  const layout = useMemo(() => resolveLayout({ layoutId: layoutChoice, customFrame }), [layoutChoice, customFrame]);
+  const layout = useMemo(
+    () => resolveLayout({ layoutId: layoutChoice, frameId, customFrame }),
+    [layoutChoice, frameId, customFrame],
+  );
   const resolvedFrame = resolveFrameId({ layoutId: layoutChoice, frameId });
-  const frame = FRAME_MAP[frameId] ?? FRAME_MAP['pita-klasik'];
+  const frame = FRAME_MAP[frameId] ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
   const designH = (layout.height / layout.width) * 600;
   const poses = layout.poses;
   const slotPhotos = useMemo(
@@ -188,8 +182,7 @@ export default function Decorate() {
   const [captionNote, setCaptionNote] = useState('');
   const [orderPick, setOrderPick] = useState<number | null>(null);
   const [orderNote, setOrderNote] = useState('');
-  const [coverBusy, setCoverBusy] = useState(false);
-  const [coverError, setCoverError] = useState<string | null>(null);
+  const [showFramePicker, setShowFramePicker] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const pointersRef = useRef<Map<number, PointerPoint>>(new Map());
@@ -197,7 +190,6 @@ export default function Decorate() {
   const armedRef = useRef(false);
   const textInputRef = useRef<HTMLInputElement>(null);
   const captionInputRef = useRef<HTMLInputElement>(null);
-  const coverInputRef = useRef<HTMLInputElement>(null);
 
   const selected = useMemo(
     () => layers.find((l) => l.id === selectedLayerId) ?? null,
@@ -500,41 +492,6 @@ export default function Decorate() {
     captionInputRef.current?.focus();
   };
 
-  const pickSong = (idea: { title: string; artist: string }) => {
-    setTitle(idea.title);
-    setSong(idea.title, idea.artist);
-  };
-
-  const onSongTitleChange = (value: string) => {
-    setTitle(value);
-    setSong(value, songArtist);
-  };
-
-  const onSongArtistChange = (value: string) => {
-    setSong(title, value);
-  };
-
-  const onCoverChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] ?? null;
-    e.target.value = '';
-    if (!file) return;
-    setCoverError(null);
-    setCoverBusy(true);
-    try {
-      const dataUrl = await imageFileToDataUrl(file, 640, 0.86);
-      setSongCover(dataUrl);
-    } catch (err) {
-      setCoverError(err instanceof Error ? err.message : 'Sampul tidak bisa dibaca. Coba gambar lain.');
-    } finally {
-      setCoverBusy(false);
-    }
-  };
-
-  const removeCover = () => {
-    setSongCover(null);
-    setCoverError(null);
-  };
-
   const handlePosePick = (index: number) => {
     if (!slotPhotos[index]) return;
     const first = pickedPose;
@@ -630,6 +587,7 @@ export default function Decorate() {
         <section className="decorate-stage-col" aria-label="Kanvas hiasan">
           <div className="decorate-stage-sticky">
             <div className="clay stage-mat">
+              <LiquidGlassLensOverlay />
               <div
                 ref={stageRef}
                 className="stage-surface"
@@ -809,6 +767,14 @@ export default function Decorate() {
                           onClick={() => setTextFont(f.id)}
                           className={`text-font-${f.id}`}
                         >
+                          {textFont === f.id && (
+                            <motion.span
+                              layoutId="deco-text-font-pill"
+                              className="lg-seg-thumb"
+                              transition={springSnappy}
+                              aria-hidden="true"
+                            />
+                          )}
                           <span aria-hidden="true" className={`font-sample font-sample-${f.id}`}>
                             {f.sample}
                           </span>
@@ -896,6 +862,14 @@ export default function Decorate() {
                             onPointerDown={arm}
                             onClick={() => patchSelected({ font: f.id })}
                           >
+                            {selected.font === f.id && (
+                              <motion.span
+                                layoutId="deco-layer-font-pill"
+                                className="lg-seg-thumb"
+                                transition={springSnappy}
+                                aria-hidden="true"
+                              />
+                            )}
                             <span aria-hidden="true" className={`font-sample font-sample-${f.id}`}>
                               {f.sample}
                             </span>
@@ -1195,110 +1169,6 @@ export default function Decorate() {
                 )}
               </div>
 
-              <div className="deco-block">
-                <div className="deco-head">
-                  <h2>Permintaan lagu</h2>
-                  <p>Judul dan artis tampil di frame Lagu Pilihan. Sampul lagu ikut tercetak di sana.</p>
-                </div>
-                <div className="deco-song-fields">
-                  <div className="field">
-                    <label className="field-label" htmlFor="deco-song-title">
-                      Judul lagu
-                    </label>
-                    <input
-                      id="deco-song-title"
-                      className="input"
-                      value={title}
-                      maxLength={28}
-                      placeholder="Senja di Jendela"
-                      autoComplete="off"
-                      onChange={(e) => onSongTitleChange(e.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label" htmlFor="deco-song-artist">
-                      Artis
-                    </label>
-                    <input
-                      id="deco-song-artist"
-                      className="input"
-                      value={songArtist}
-                      maxLength={32}
-                      placeholder="Posea Studio"
-                      autoComplete="off"
-                      onChange={(e) => onSongArtistChange(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <p className="field-hint">
-                  Kosongkan untuk memakai contoh bawaan frame. Judul yang sama juga mengisi kolom judul frame di tab Tampilan.
-                </p>
-                <div className="deco-ideas deco-song-ideas" role="group" aria-label="Contoh lagu">
-                  {SONG_IDEAS.map((idea) => {
-                    const active = title === idea.title && songArtist === idea.artist;
-                    return (
-                      <button
-                        key={idea.title}
-                        type="button"
-                        className="chip deco-song-idea"
-                        aria-pressed={active}
-                        aria-label={`Pakai contoh lagu ${idea.title} oleh ${idea.artist}`}
-                        onClick={() => pickSong(idea)}
-                      >
-                        <span className="deco-song-idea-title">{idea.title}</span>
-                        <span className="deco-song-idea-artist">{idea.artist}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="field deco-cover-field">
-                  <label className="field-label" htmlFor="deco-song-cover">
-                    Sampul lagu (opsional)
-                  </label>
-                  <input
-                    ref={coverInputRef}
-                    id="deco-song-cover"
-                    className="sr-only"
-                    type="file"
-                    accept="image/*"
-                    tabIndex={-1}
-                    onChange={onCoverChange}
-                  />
-                  <div className="deco-cover-row">
-                    {songCover && (
-                      <img className="deco-cover-thumb" src={songCover} alt="Pratinjau sampul lagu" width={72} height={72} />
-                    )}
-                    <div className="deco-cover-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={coverBusy}
-                        onClick={() => coverInputRef.current?.click()}
-                      >
-                        <Upload aria-hidden="true" /> {coverBusy ? 'Memproses…' : songCover ? 'Ganti sampul' : 'Pilih sampul'}
-                      </button>
-                      {songCover && (
-                        <button
-                          type="button"
-                          className="btn btn-quiet btn-sm deco-cover-remove"
-                          disabled={coverBusy}
-                          onClick={removeCover}
-                        >
-                          Hapus sampul
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <p className="field-hint">
-                    Dipotong persegi saat tampil di frame Lagu Pilihan. Tanpa sampul pun frame tetap jadi.
-                  </p>
-                  {coverError && (
-                    <p className="status-note is-error deco-note" role="alert">
-                      {coverError}
-                    </p>
-                  )}
-                </div>
-              </div>
             </motion.div>
           )}
 
@@ -1316,17 +1186,20 @@ export default function Decorate() {
             >
               <div className="deco-block">
                 <div className="deco-head">
-                  <h2>Warna kertas</h2>
-                  <p>Mengubah latar dan tinta frame. Stiker dan teks tidak terpengaruh.</p>
+                  <h2>Warna latar</h2>
+                  <p>Mengisi latar di balik lubang foto dan tepi bingkai.</p>
                 </div>
-                <div className="palette-row" role="group" aria-label="Warna kertas">
+                <div className="palette-row" role="group" aria-label="Warna latar">
                   {paletteOptions.map((p) => (
-                    <button
+                    <motion.button
                       key={p.id}
                       type="button"
                       className="palette-btn"
                       aria-pressed={activePalette.id === p.id}
                       onClick={() => setPalette(p.id as PaletteId)}
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.96 }}
+                      transition={springGlass}
                     >
                       <span className="palette-dots" aria-hidden="true">
                         {p.swatch.map((c, i) => (
@@ -1334,35 +1207,37 @@ export default function Decorate() {
                         ))}
                       </span>
                       <span className="palette-name">{p.name}</span>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
 
-              <div className="deco-block">
-                <div className="deco-head">
-                  <h2>{layout.id !== 'custom' && resolvedFrame === 'lagu-pilihan' ? 'Judul lagu' : 'Judul frame'}</h2>
-                  <p>Kosongkan untuk memakai judul contoh dari frame.</p>
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="deco-title">
-                    {layout.id !== 'custom' && resolvedFrame === 'lagu-pilihan' ? 'Judul lagu (opsional)' : 'Judul (opsional)'}
-                  </label>
-                  <input
-                    id="deco-title"
-                    className="input"
-                    value={title}
-                    maxLength={28}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder={layout.id === 'custom' ? 'Posea' : frame.sampleTitle}
-                    autoComplete="off"
-                  />
-                  <div className="input-meta">
-                    <span>Maksimal 28 karakter</span>
-                    <span className="mono">{title.length}/28</span>
+              {!frame.overlaySrc && (
+                <div className="deco-block">
+                  <div className="deco-head">
+                    <h2>Judul frame</h2>
+                    <p>Kosongkan untuk memakai judul contoh dari frame.</p>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="deco-title">
+                      Judul (opsional)
+                    </label>
+                    <input
+                      id="deco-title"
+                      className="input"
+                      value={title}
+                      maxLength={28}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder={layout.id === 'custom' ? 'Posea' : frame.sampleTitle}
+                      autoComplete="off"
+                    />
+                    <div className="input-meta">
+                      <span>Maksimal 28 karakter</span>
+                      <span className="mono">{title.length}/28</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div className="deco-block">
                 <div className="deco-head">
@@ -1375,14 +1250,58 @@ export default function Decorate() {
               <div className="deco-block">
                 <div className="deco-head">
                   <h2>Bingkai</h2>
-                  <p>
-                    Sekarang memakai <strong>{layout.id === 'custom' ? customFrame?.name ?? 'Frame sendiri' : frame.name}</strong>{' '}
-                    dengan bentuk {layout.name}. Bentuk, frame, dan lagu diatur di studio.
-                  </p>
+                  <p>Ganti gaya bingkai langsung di sini tanpa kehilangan stiker dan fotomu.</p>
                 </div>
-                <Link to="/setup" className="btn btn-secondary">
-                  <Palette aria-hidden="true" /> Ganti bingkai di studio
-                </Link>
+                <div className="deco-frame-summary clay-inset">
+                  <div className="deco-frame-summary-copy">
+                    <strong>{layout.id === 'custom' ? customFrame?.name ?? 'Frame sendiri' : frame.name}</strong>
+                    <span>
+                      {layout.name} · {poses} pose
+                    </span>
+                  </div>
+                  <div className="deco-frame-actions">
+                    {layout.id !== 'custom' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-expanded={showFramePicker}
+                        onClick={() => setShowFramePicker((v) => !v)}
+                      >
+                        <Palette aria-hidden="true" /> {showFramePicker ? 'Tutup galeri' : 'Ganti frame'}
+                      </button>
+                    )}
+                    <Link to="/setup" className="btn btn-quiet btn-sm">
+                      Atur di studio
+                    </Link>
+                  </div>
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {showFramePicker && layout.id !== 'custom' && (
+                    <motion.div
+                      className="deco-frame-drawer"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.28, ease: EASE_OUT }}
+                    >
+                      <FrameBrowser
+                        compact
+                        selectedFrameId={frame.id}
+                        currentLayoutId={layout.id as LayoutId}
+                        paletteId={activePalette.id}
+                        filterId={filterId}
+                        onSelectFrame={(id, preferredLayout) => {
+                          const picked = FRAME_MAP[id];
+                          setFrame(id);
+                          if (picked && preferredLayout && picked.layouts.includes(preferredLayout)) {
+                            setLayout(preferredLayout);
+                          }
+                        }}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </motion.div>
           )}

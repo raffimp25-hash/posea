@@ -1,19 +1,23 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { ArrowRight, Check, Download, Images, Info, ScanLine, Trash, Upload } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowRight, Check, ChevronDown, Download, Images, Info, RefreshCw, ScanLine, Trash, Upload } from 'lucide-react';
 import { CompositionCanvas, type CompositionBase } from '../components/CompositionCanvas';
 import { FilterPicker } from '../components/FilterPicker';
+import { FrameBrowser } from '../components/FrameBrowser';
 import { LayoutGlyph } from '../components/LayoutGlyph';
+import { LiquidGlassLensOverlay } from '../components/LiquidGlassWebGL';
 import { usePageTitle } from '../components/Logo';
-import { EASE_OUT, springSnappy } from '../components/Motion';
+import { EASE_OUT, springGlass, springSnappy } from '../components/Motion';
 import { analyzeCustomFrame, createTemplatePng, makeCustomLayout } from '../features/frames/custom';
-import { FRAME_MAP, framesForLayout } from '../features/frames/frames';
-import { LAYOUT_LIST, LAYOUTS } from '../features/frames/layouts';
+import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP } from '../features/frames/frames';
+import { LAYOUTS } from '../features/frames/layouts';
 import { PALETTES, PALETTE_LIST } from '../features/frames/palettes';
 import type { AnyLayout, LayoutId, PaletteId } from '../features/frames/types';
 import { downloadDataUrl, exportWidthFor } from '../features/export/exporters';
-import { useSession } from '../store/session';
+import { resolveLayout, useSession } from '../store/session';
+
+const ACTIVE_STRIP_LAYOUTS = [LAYOUTS.strip3, LAYOUTS.strip4, LAYOUTS.grid4, LAYOUTS.grid6];
 
 export default function Setup() {
   usePageTitle('Studio');
@@ -25,36 +29,30 @@ export default function Setup() {
   const title = useSession((s) => s.title);
   const filterId = useSession((s) => s.filterId);
   const countdown = useSession((s) => s.countdown);
-  const songArtist = useSession((s) => s.songArtist);
   const customFrame = useSession((s) => s.customFrame);
 
   const setLayout = useSession((s) => s.setLayout);
   const setFrame = useSession((s) => s.setFrame);
   const setPalette = useSession((s) => s.setPalette);
-  const setTitle = useSession((s) => s.setTitle);
   const setFilter = useSession((s) => s.setFilter);
   const setCountdown = useSession((s) => s.setCountdown);
-  const setSong = useSession((s) => s.setSong);
   const applyCustomFrame = useSession((s) => s.applyCustomFrame);
   const useCustomLayout = useSession((s) => s.useCustomLayout);
   const removeCustomFrame = useSession((s) => s.removeCustomFrame);
 
   const isCustomActive = layoutId === 'custom' && !!customFrame;
   const activeLayout: AnyLayout = useMemo(
-    () => (isCustomActive && customFrame ? makeCustomLayout(customFrame) : LAYOUTS[(layoutId === 'custom' ? 'strip4' : layoutId) as LayoutId]),
-    [isCustomActive, customFrame, layoutId],
+    () => resolveLayout({ layoutId, frameId, customFrame }),
+    [layoutId, frameId, customFrame],
   );
-  const frame = FRAME_MAP[frameId] ?? FRAME_MAP['pita-klasik'];
-  const frameOptions = useMemo(
-    () => (isCustomActive ? [] : framesForLayout(layoutId === 'custom' ? 'strip4' : layoutId)),
-    [isCustomActive, layoutId],
-  );
+  const frame = FRAME_MAP[frameId] ?? FRAME_MAP[DEFAULT_FRAME_ID] ?? FRAMES[0];
   const paletteOptions = isCustomActive ? PALETTE_LIST : frame.palettes.map((id) => PALETTES[id]);
   const activePalette = PALETTES[paletteId] ?? PALETTES.putih;
-  const isSongFrame = !isCustomActive && frame.id === 'lagu-pilihan';
   const exportW = exportWidthFor(activeLayout);
   const exportH = Math.round((exportW * activeLayout.height) / activeLayout.width);
 
+  const [demoOffset, setDemoOffset] = useState(0);
+  const [showCustomBox, setShowCustomBox] = useState(() => !!customFrame);
   const [customBusy, setCustomBusy] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
   const [customNotice, setCustomNotice] = useState<string | null>(null);
@@ -67,21 +65,20 @@ export default function Setup() {
       paletteId: activePalette.id,
       title,
       filterId,
-      song: { title, artist: songArtist },
+      song: { title, artist: '' },
       photos: null,
       layers: [],
       customFrame: isCustomActive ? customFrame : null,
-      demoOffset: 0,
+      demoOffset,
     }),
-    [activeLayout, activePalette.id, customFrame, filterId, frame.id, isCustomActive, songArtist, title],
+    [activeLayout, activePalette.id, customFrame, demoOffset, filterId, frame.id, isCustomActive, title],
   );
 
-  const pickFrame = (id: string) => {
-    const targetLayout = isCustomActive ? frame.primaryLayout : (layoutId as LayoutId);
+  const pickFrame = (id: string, preferredLayout?: LayoutId) => {
+    const picked = FRAME_MAP[id];
     setFrame(id);
-    // setFrame jumps to the frame's primary layout; keep the layout the user already picked when compatible.
-    if (frameOptions.some((f) => f.id === id && f.layouts.includes(targetLayout))) {
-      setLayout(targetLayout);
+    if (picked && preferredLayout && picked.layouts.includes(preferredLayout)) {
+      setLayout(preferredLayout);
     }
   };
 
@@ -140,6 +137,7 @@ export default function Setup() {
               animate={{ opacity: 1, scale: 1 }}
               transition={{ type: 'spring', stiffness: 220, damping: 24, delay: 0.12 }}
             >
+              <LiquidGlassLensOverlay />
               <div className="preview-panel-head">
                 <div>
                   <strong className="preview-frame-name">{isCustomActive ? customFrame?.name : frame.name}</strong>
@@ -147,8 +145,8 @@ export default function Setup() {
                     {activeLayout.name} · {activeLayout.poses} foto
                   </span>
                 </div>
-                <span className="preview-badge mono">
-                  {exportW}×{exportH}
+                <span className="preview-meta-line">
+                  {exportW}×{exportH} px
                 </span>
               </div>
               <div className="preview-tray clay-inset">
@@ -164,12 +162,51 @@ export default function Setup() {
                   ? `Lubang foto mengikuti PNG milikmu (${activeLayout.poses} pose). Warna kertas tetap bisa diganti.`
                   : frame.blurb}
               </p>
+              <div className="preview-stage-bar">
+                {!isCustomActive ? (
+                  <div className="preview-compat-layouts" role="group" aria-label="Bentuk yang cocok untuk frame ini">
+                    {frame.layouts.map((lid) => (
+                      <motion.button
+                        key={lid}
+                        type="button"
+                        className="preview-compat-btn"
+                        aria-pressed={layoutId === lid}
+                        onClick={() => setLayout(lid)}
+                        whileTap={{ scale: 0.95 }}
+                        transition={springSnappy}
+                      >
+                        {LAYOUTS[lid].name}
+                      </motion.button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="preview-meta mono">Frame PNG kustom</span>
+                )}
+                <motion.button
+                  type="button"
+                  className="preview-demo-btn"
+                  onClick={() => setDemoOffset((d) => (d + 1) % 6)}
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.95 }}
+                  transition={springSnappy}
+                  title="Ganti foto model demo pada pratinjau"
+                >
+                  <RefreshCw aria-hidden="true" /> Model demo
+                </motion.button>
+              </div>
             </motion.div>
 
             <div className="studio-actions">
-              <button type="button" className="btn btn-primary btn-lg" onClick={() => navigate('/shoot')}>
+              <motion.button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => navigate('/shoot')}
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.975 }}
+                transition={springGlass}
+              >
                 Mulai jepret <ArrowRight aria-hidden="true" />
-              </button>
+              </motion.button>
               <Link to="/shoot?mode=galeri" className="btn btn-secondary btn-lg">
                 <Images aria-hidden="true" /> Pakai foto galeri
               </Link>
@@ -185,22 +222,55 @@ export default function Setup() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.1 }}
         >
+          {!isCustomActive && (
+            <div className="control-block clay">
+              <div className="control-head">
+                <h2>Pilih frame</h2>
+                <p>Jelajahi {FRAMES.length} frame dengan pratinjau langsung, saringan bentuk &amp; kategori, atau pencarian cepat.</p>
+              </div>
+              <FrameBrowser
+                selectedFrameId={frame.id}
+                currentLayoutId={(layoutId === 'custom' ? frame.primaryLayout : layoutId) as LayoutId}
+                paletteId={activePalette.id}
+                filterId={filterId}
+                onSelectFrame={pickFrame}
+              />
+            </div>
+          )}
+
           <div className="control-block clay">
-            <div className="control-head">
-              <h2>Bentuk strip</h2>
-              <p>Jumlah pose mengikuti bentuk yang dipilih.</p>
+            <div className="custom-toggle-bar">
+              <div className="control-head">
+                <h2>Bentuk bingkai</h2>
+                <p>Pilih strip 3 atau 4 pose, kotak 2×2, 6 pose, atau unggah PNG frame kustom.</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                aria-expanded={showCustomBox}
+                onClick={() => setShowCustomBox((v) => !v)}
+              >
+                <ScanLine aria-hidden="true" /> PNG sendiri
+                <ChevronDown
+                  aria-hidden="true"
+                  style={{
+                    transform: showCustomBox ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.22s ease',
+                  }}
+                />
+              </button>
             </div>
             <div className="layout-grid" role="group" aria-label="Bentuk strip">
-              {LAYOUT_LIST.map((l, i) => (
+              {ACTIVE_STRIP_LAYOUTS.map((l, i) => (
                 <motion.button
                   key={l.id}
                   type="button"
                   className="layout-chip"
-                  aria-pressed={!isCustomActive && layoutId === l.id}
+                  aria-pressed={!isCustomActive && frame.primaryLayout === l.id}
                   onClick={() => setLayout(l.id)}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, ease: EASE_OUT, delay: 0.14 + i * 0.035 }}
+                  transition={{ duration: 0.35, ease: EASE_OUT, delay: 0.1 + i * 0.03 }}
                   whileHover={{ y: -2 }}
                   whileTap={{ scale: 0.96 }}
                 >
@@ -231,134 +301,85 @@ export default function Setup() {
               )}
             </div>
 
-            <div className="custom-frame-box">
-              <div className="custom-frame-copy">
-                <strong>
-                  <ScanLine aria-hidden="true" /> Pakai PNG frame sendiri
-                </strong>
-                <p>
-                  Area transparan di PNG dianggap lubang foto. Urutan pose mengikuti atas ke bawah, kiri ke kanan.
-                  Maksimal 8 lubang.
-                </p>
-              </div>
-              <div className="custom-frame-actions">
-                <input
-                  ref={fileRef}
-                  id="custom-frame-file"
-                  type="file"
-                  accept="image/png"
-                  className="sr-only"
-                  onChange={onCustomFile}
-                  disabled={customBusy}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={customBusy}
+            <AnimatePresence initial={false}>
+              {(showCustomBox || !!customFrame) && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.25, ease: EASE_OUT }}
+                  style={{ overflow: 'hidden' }}
                 >
-                  {customBusy ? <span className="spinner" aria-hidden="true" /> : <Upload aria-hidden="true" />}
-                  {customBusy ? 'Membaca PNG…' : 'Unggah PNG frame'}
-                </button>
-                <button type="button" className="btn btn-quiet btn-sm" onClick={onTemplate}>
-                  <Download aria-hidden="true" /> Unduh templat
-                </button>
-                {customFrame && (
-                  <button
-                    type="button"
-                    className="btn btn-quiet btn-sm custom-remove"
-                    onClick={() => {
-                      removeCustomFrame();
-                      setCustomNotice(null);
-                      setCustomError(null);
-                    }}
-                  >
-                    <Trash aria-hidden="true" /> Hapus frame sendiri
-                  </button>
-                )}
-              </div>
-              <div aria-live="polite" className="custom-frame-msgs">
-                {customError && (
-                  <p className="status-note is-error" role="alert">
-                    <Info aria-hidden="true" /> {customError}
-                  </p>
-                )}
-                {customNotice && (
-                  <p className="status-note is-ok">
-                    <Check aria-hidden="true" /> {customNotice}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {!isCustomActive && (
-            <div className="control-block clay">
-              <div className="control-head">
-                <h2>Frame</h2>
-                <p>Frame yang cocok dengan {activeLayout.name}. Ada {frameOptions.length} pilihan.</p>
-              </div>
-              <div className="chip-row" role="group" aria-label="Pilih frame">
-                {frameOptions.map((f) => (
-                  <motion.button
-                    key={f.id}
-                    type="button"
-                    className="chip"
-                    aria-pressed={f.id === frame.id}
-                    onClick={() => pickFrame(f.id)}
-                    whileHover={{ y: -1.5 }}
-                    whileTap={{ scale: 0.95 }}
-                    transition={springSnappy}
-                  >
-                    {f.name}
-                  </motion.button>
-                ))}
-              </div>
-
-              {isSongFrame && (
-                <div className="song-fields">
-                  <div className="field">
-                    <label className="field-label" htmlFor="song-title">
-                      Judul lagu
-                    </label>
-                    <input
-                      id="song-title"
-                      className="input"
-                      value={title}
-                      maxLength={28}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder={frame.sampleTitle}
-                      autoComplete="off"
-                    />
+                  <div className="custom-frame-box">
+                    <div className="custom-frame-copy">
+                      <strong>
+                        <ScanLine aria-hidden="true" /> Pakai PNG frame sendiri
+                      </strong>
+                      <p>
+                        Area transparan di PNG dianggap lubang foto. Urutan pose mengikuti atas ke bawah, kiri ke kanan.
+                        Maksimal 8 lubang.
+                      </p>
+                    </div>
+                    <div className="custom-frame-actions">
+                      <input
+                        ref={fileRef}
+                        id="custom-frame-file"
+                        type="file"
+                        accept="image/png"
+                        className="sr-only"
+                        onChange={onCustomFile}
+                        disabled={customBusy}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={customBusy}
+                      >
+                        {customBusy ? <span className="spinner" aria-hidden="true" /> : <Upload aria-hidden="true" />}
+                        {customBusy ? 'Membaca PNG…' : 'Unggah PNG frame'}
+                      </button>
+                      <button type="button" className="btn btn-quiet btn-sm" onClick={onTemplate}>
+                        <Download aria-hidden="true" /> Unduh templat
+                      </button>
+                      {customFrame && (
+                        <button
+                          type="button"
+                          className="btn btn-quiet btn-sm custom-remove"
+                          onClick={() => {
+                            removeCustomFrame();
+                            setCustomNotice(null);
+                            setCustomError(null);
+                          }}
+                        >
+                          <Trash aria-hidden="true" /> Hapus frame sendiri
+                        </button>
+                      )}
+                    </div>
+                    <div aria-live="polite" className="custom-frame-msgs">
+                      {customError && (
+                        <p className="status-note is-error" role="alert">
+                          <Info aria-hidden="true" /> {customError}
+                        </p>
+                      )}
+                      {customNotice && (
+                        <p className="status-note is-ok">
+                          <Check aria-hidden="true" /> {customNotice}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="field">
-                    <label className="field-label" htmlFor="song-artist">
-                      Artis
-                    </label>
-                    <input
-                      id="song-artist"
-                      className="input"
-                      value={songArtist}
-                      maxLength={32}
-                      onChange={(e) => setSong(title, e.target.value)}
-                      placeholder="Posea Studio"
-                      autoComplete="off"
-                    />
-                  </div>
-                  <p className="field-hint song-hint">
-                    Kosongkan untuk memakai contoh “Senja di Jendela — Posea Studio”.
-                  </p>
-                </div>
+                </motion.div>
               )}
-            </div>
-          )}
+            </AnimatePresence>
+          </div>
 
           <div className="control-block clay">
             <div className="control-head">
-              <h2>Warna kertas</h2>
-              <p>Latar dan tinta frame ikut menyesuaikan.</p>
+              <h2>Warna latar</h2>
+              <p>Mengisi latar di balik lubang foto sebelum jepretan atau jika ada tepi lembut.</p>
             </div>
-            <div className="palette-row" role="group" aria-label="Warna kertas">
+            <div className="palette-row" role="group" aria-label="Warna latar">
               {paletteOptions.map((p) => (
                 <motion.button
                   key={p.id}
@@ -381,33 +402,6 @@ export default function Setup() {
             </div>
           </div>
 
-          {!isSongFrame && (
-            <div className="control-block clay">
-              <div className="control-head">
-                <h2>Judul di frame</h2>
-                <p>Muncul di masthead atau ruang caption, tergantung frame. Kosongkan untuk judul contoh.</p>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="frame-title">
-                  Judul (opsional)
-                </label>
-                <input
-                  id="frame-title"
-                  className="input"
-                  value={title}
-                  maxLength={28}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={isCustomActive ? 'Posea' : frame.sampleTitle}
-                  autoComplete="off"
-                />
-                <div className="input-meta">
-                  <span>Maksimal 28 karakter</span>
-                  <span className="mono">{title.length}/28</span>
-                </div>
-              </div>
-            </div>
-          )}
-
           <div className="control-block clay">
             <div className="control-head">
               <h2>Filter foto</h2>
@@ -422,18 +416,29 @@ export default function Setup() {
               <p>Jeda sebelum tiap pose diambil saat memakai kamera.</p>
             </div>
             <div className="segmented" role="group" aria-label="Durasi hitung mundur">
-              {([3, 5, 8] as const).map((v) => (
-                <motion.button
-                  key={v}
-                  type="button"
-                  aria-pressed={countdown === v}
-                  onClick={() => setCountdown(v)}
-                  whileTap={{ scale: 0.95 }}
-                  transition={springSnappy}
-                >
-                  {v} detik
-                </motion.button>
-              ))}
+              {([3, 5, 8] as const).map((v) => {
+                const active = countdown === v;
+                return (
+                  <motion.button
+                    key={v}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCountdown(v)}
+                    whileTap={{ scale: 0.95 }}
+                    transition={springSnappy}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="studio-countdown-pill"
+                        className="lg-seg-thumb"
+                        transition={springSnappy}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {v} detik
+                  </motion.button>
+                );
+              })}
             </div>
           </div>
         </motion.section>

@@ -1,16 +1,6 @@
 export type LayoutId = 'strip4' | 'strip3' | 'grid4' | 'grid6' | 'magazine3' | 'polaroid1';
 
-export type FrameCategory =
-  | 'koran'
-  | 'musik'
-  | 'modern'
-  | 'aesthetic'
-  | 'cute'
-  | 'klasik'
-  | 'y2k'
-  | 'korea'
-  | 'film'
-  | 'movie';
+export type FrameCategory = 'korea' | 'y2k' | 'cute' | 'aesthetic';
 
 export type PaletteId = 'putih' | 'sage' | 'rose' | 'champagne' | 'graphite';
 
@@ -129,7 +119,6 @@ export interface FrameDrawArgs {
   song: SongInfo;
   frame: FrameDef;
   u: number;
-  /** Uploaded song cover, preloaded by the engine when available (used by Lagu Pilihan). */
   cover?: HTMLImageElement | null;
 }
 
@@ -139,12 +128,19 @@ export interface FrameDef {
   category: FrameCategory;
   categoryLabel: string;
   blurb: string;
+  poses: 3 | 4 | 6;
   layouts: LayoutId[];
   primaryLayout: LayoutId;
   palettes: PaletteId[];
   slotRadius: number;
   /** Small default title used on the sample when the user has not typed one. */
   sampleTitle: string;
+  /** Path to the transparent-window PNG artwork overlay (under /public/frames/). */
+  overlaySrc?: string;
+  /** Intrinsic width / height aspect ratio of the PNG overlay. */
+  overlayAspect?: number;
+  /** Normalized (0..1) cutout slot boxes matching the transparent windows of overlaySrc. */
+  overlaySlots?: Rect[];
   back: (a: FrameDrawArgs) => void;
   front?: (a: FrameDrawArgs) => void;
 }
