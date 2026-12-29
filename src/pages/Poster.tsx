@@ -58,7 +58,7 @@ export function PosterSheet({ theme, qrUrl }: PosterSheetProps) {
         </h2>
         <p className="poster-lead">
           Pilih dari 32 bingkai photostrip asli berlubang transparan, jepret pose berurutan di kamera, rekam Foto
-          Live sebelum jepret, lalu simpan PNG, lembar 4×6, atau GIF bergerak.
+          Live sebelum jepret, lalu simpan WebP HD, lembar 4×6, atau video MP4.
         </p>
       </section>
 
@@ -103,7 +103,7 @@ export function PosterSheet({ theme, qrUrl }: PosterSheetProps) {
         </div>
         <div className="poster-spec">
           <div className="poster-spec-num">02 · Foto Live &amp; Filter</div>
-          <p>Rekam gerak singkat sebelum diam jadi GIF mulus, lengkap dengan 14 filter &amp; stiker hias.</p>
+          <p>Rekam gerak singkat sebelum diam jadi video MP4 mulus, lengkap dengan 14 filter &amp; stiker hias.</p>
         </div>
         <div className="poster-spec">
           <div className="poster-spec-num">03 · Privat di Perangkat</div>
