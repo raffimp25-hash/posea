@@ -25,7 +25,7 @@ import { celebrate } from '../lib/celebrate';
 import {
   SHEET_HEIGHT,
   SHEET_WIDTH,
-  buildGif,
+  buildMp4,
   buildSheetBlob,
   canShareFiles,
   canvasToBlob,
@@ -38,16 +38,16 @@ import {
   saveWithTarget,
   shareFile,
   type ExportBase,
-  type GifStyle,
   type LivePreviewFrame,
+  type VideoStyle,
 } from '../features/export/exporters';
 import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP } from '../features/frames/frames';
 import { saveHistory } from '../features/history/db';
 import { resolveFrameId, resolveLayout, useSession } from '../store/session';
 
-const SLIDESHOW_GIF_NOTE = 'GIF memuat seluruh pose bergantian dengan transisi lembut. Stiker dan teks tidak disertakan di GIF.';
-const LIVE_CAMERA_GIF_NOTE = 'Rekaman gerak kamera sebelum jepret diputar dulu lalu berhenti tajam di pose akhir (stiker & teks ikut tampil).';
-const LIVE_MOTION_GIF_NOTE = 'Efek gerak Foto Live diputar lembut sebelum berhenti tajam di pose akhir (stiker & teks ikut tampil).';
+const SLIDESHOW_VIDEO_NOTE = 'Video MP4 memuat seluruh pose bergantian dengan transisi lembut. Stiker dan teks tidak disertakan di video.';
+const LIVE_CAMERA_VIDEO_NOTE = 'Rekaman gerak kamera sebelum jepret diputar dulu lalu berhenti tajam di pose akhir (stiker & teks ikut tampil).';
+const LIVE_MOTION_VIDEO_NOTE = 'Efek gerak Foto Live diputar lembut sebelum berhenti tajam di pose akhir (stiker & teks ikut tampil).';
 /** Avoids duplicate history rows when the same result is rendered again (also tames StrictMode). */
 let lastSavedSignature = '';
 
@@ -150,20 +150,21 @@ export default function Result() {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [pngBlob, setPngBlob] = useState<Blob | null>(null);
   const [shareSupported, setShareSupported] = useState(false);
-  const [busy, setBusy] = useState<'png' | 'sheet' | 'gif' | null>(null);
+  const [busy, setBusy] = useState<'png' | 'sheet' | 'video' | null>(null);
   const [status, setStatus] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
-  const [gifStyle, setGifStyle] = useState<GifStyle>('live');
-  const [gifInfo, setGifInfo] = useState<{
+  const [videoStyle, setVideoStyle] = useState<VideoStyle>('live');
+  const [videoInfo, setVideoInfo] = useState<{
     url: string;
     blob: Blob;
     width: number;
     height: number;
     frames: number;
+    durationMs: number;
     holdMs: number;
-    style: GifStyle;
+    style: VideoStyle;
     usedCameraLive: boolean;
   } | null>(null);
-  const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
+  const [videoProgress, setVideoProgress] = useState<{ done: number; total: number } | null>(null);
   const [historyNote, setHistoryNote] = useState<string | null>(null);
 
   const [stageMode, setStageMode] = useState<'still' | 'live'>(() => (hasCameraLive ? 'live' : 'still'));
@@ -172,8 +173,9 @@ export default function Result() {
 
   const hostRef = useRef<HTMLDivElement>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
-  const gifAbortRef = useRef<AbortController | null>(null);
-  const gifUrlRef = useRef<string | null>(null);
+  const videoAbortRef = useRef<AbortController | null>(null);
+  const videoUrlRef = useRef<string | null>(null);
+  const videoPreviewRef = useRef<HTMLVideoElement>(null);
 
   // Render the full-resolution artwork once per input change.
   useEffect(() => {
@@ -185,10 +187,10 @@ export default function Result() {
     setPngBlob(null);
     setShareSupported(false);
     setHistoryNote(null);
-    setGifInfo(null);
-    if (gifUrlRef.current) {
-      URL.revokeObjectURL(gifUrlRef.current);
-      gifUrlRef.current = null;
+    setVideoInfo(null);
+    if (videoUrlRef.current) {
+      URL.revokeObjectURL(videoUrlRef.current);
+      videoUrlRef.current = null;
     }
 
     (async () => {
@@ -254,14 +256,27 @@ export default function Result() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canRender, base, defaultName, frameName, layout.id, poses]);
 
-  // Abort GIF work and release preview URLs on unmount.
+  // Abort MP4 work and release preview URLs on unmount.
   useEffect(
     () => () => {
-      gifAbortRef.current?.abort();
-      if (gifUrlRef.current) URL.revokeObjectURL(gifUrlRef.current);
+      videoAbortRef.current?.abort();
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
     },
     [],
   );
+
+  // Start the inline preview even when the tab was in the background at mount.
+  useEffect(() => {
+    if (!videoInfo) return;
+    const el = videoPreviewRef.current;
+    if (!el) return;
+    const play = () => {
+      void el.play().catch(() => {});
+    };
+    if (el.readyState >= 2) play();
+    else el.addEventListener('loadeddata', play, { once: true });
+    return () => el.removeEventListener('loadeddata', play);
+  }, [videoInfo]);
 
   // Mount the final canvas (CSS scales it down for display; the pixels stay full resolution).
   useEffect(() => {
@@ -435,90 +450,91 @@ export default function Result() {
     }
   };
 
-  const chooseGifStyle = (next: GifStyle) => {
-    if (busy || next === gifStyle) return;
-    setGifStyle(next);
-    setGifInfo(null);
-    if (gifUrlRef.current) {
-      URL.revokeObjectURL(gifUrlRef.current);
-      gifUrlRef.current = null;
+  const chooseVideoStyle = (next: VideoStyle) => {
+    if (busy || next === videoStyle) return;
+    setVideoStyle(next);
+    setVideoInfo(null);
+    if (videoUrlRef.current) {
+      URL.revokeObjectURL(videoUrlRef.current);
+      videoUrlRef.current = null;
     }
   };
 
-  const createGif = async () => {
+  const createVideo = async () => {
     if (busy) return;
-    const filename = `${fileName}.gif`;
-    setBusy('gif');
+    const filename = `${fileName}.mp4`;
+    setBusy('video');
     setStatus(null);
     const controller = new AbortController();
-    gifAbortRef.current = controller;
+    videoAbortRef.current = controller;
     try {
-      const target = await requestSaveTarget(filename, 'GIF animasi', 'image/gif', '.gif');
+      const target = await requestSaveTarget(filename, 'Video MP4', 'video/mp4', '.mp4');
       if (target.kind === 'cancelled') {
-        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Belum ada GIF yang dibuat.' });
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Belum ada MP4 yang dibuat.' });
         return;
       }
-      setGifProgress({ done: 0, total: gifStyle === 'live' ? 30 : poses * 4 });
-      const result = await buildGif(base, {
-        style: gifStyle,
+      setVideoProgress({ done: 0, total: 0 });
+      const result = await buildMp4(base, {
+        style: videoStyle,
         signal: controller.signal,
-        onProgress: (done, total) => setGifProgress({ done, total }),
+        onProgress: (done, total) => setVideoProgress({ done, total }),
       });
-      if (gifUrlRef.current) URL.revokeObjectURL(gifUrlRef.current);
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
       const url = URL.createObjectURL(result.blob);
-      gifUrlRef.current = url;
-      setGifInfo({
+      videoUrlRef.current = url;
+      setVideoInfo({
         url,
         blob: result.blob,
         width: result.width,
         height: result.height,
         frames: result.frames,
+        durationMs: result.durationMs,
         holdMs: result.holdMs,
-        style: gifStyle,
+        style: videoStyle,
         usedCameraLive: result.usedCameraLive,
       });
       await saveWithTarget(result.blob, filename, target);
       setStatus({
         tone: 'ok',
-        text: `GIF ${gifStyle === 'live' ? 'Foto Live ' : ''}siap dan ${savedVerb(target.kind)} sebagai ${filename} (${result.width}×${result.height} px, ${result.frames} frame, ${Math.round(result.blob.size / 1024)} KB).`,
+        text: `MP4 ${videoStyle === 'live' ? 'Foto Live ' : ''}siap dan ${savedVerb(target.kind)} sebagai ${filename} (${result.width}×${result.height} px, ${result.frames} frame, ${Math.round(result.blob.size / 1024)} KB).`,
       });
-      toast.success(gifStyle === 'live' ? 'GIF Foto Live siap' : 'GIF siap', {
+      toast.success(videoStyle === 'live' ? 'MP4 Foto Live siap' : 'MP4 siap', {
         description: `${result.width}×${result.height} px · ${result.frames} frame · ${Math.round(result.blob.size / 1024)} KB`,
       });
       celebrate({ origin: { x: 0.28, y: 0.6 } });
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        setStatus({ tone: 'info', text: 'Pembuatan GIF dibatalkan. Foto dan hiasanmu tetap utuh.' });
+        setStatus({ tone: 'info', text: 'Pembuatan MP4 dibatalkan. Foto dan hiasanmu tetap utuh.' });
       } else {
-        setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'GIF gagal dibuat. Coba lagi.' });
+        setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'MP4 gagal dibuat. Coba lagi.' });
       }
     } finally {
-      gifAbortRef.current = null;
+      videoAbortRef.current = null;
       setBusy(null);
-      setGifProgress(null);
+      setVideoProgress(null);
     }
   };
 
-  const cancelGif = () => {
-    gifAbortRef.current?.abort();
+  const cancelVideo = () => {
+    videoAbortRef.current?.abort();
   };
 
-  const downloadGifAgain = async () => {
-    if (!gifInfo || busy) return;
-    const filename = `${fileName}.gif`;
-    setBusy('gif');
+  const downloadVideoAgain = async () => {
+    if (!videoInfo || busy) return;
+    const filename = `${fileName}.mp4`;
+    setBusy('video');
     setStatus(null);
     try {
-      const target = await requestSaveTarget(filename, 'GIF animasi', 'image/gif', '.gif');
+      const target = await requestSaveTarget(filename, 'Video MP4', 'video/mp4', '.mp4');
       if (target.kind === 'cancelled') {
-        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. GIF tidak jadi disimpan ulang.' });
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. MP4 tidak jadi disimpan ulang.' });
         return;
       }
-      await saveWithTarget(gifInfo.blob, filename, target);
-      setStatus({ tone: 'ok', text: `GIF ${savedVerb(target.kind)} lagi sebagai ${filename}.` });
-      toast.success('GIF tersimpan lagi', { description: filename });
+      await saveWithTarget(videoInfo.blob, filename, target);
+      setStatus({ tone: 'ok', text: `MP4 ${savedVerb(target.kind)} lagi sebagai ${filename}.` });
+      toast.success('MP4 tersimpan lagi', { description: filename });
     } catch (err) {
-      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'GIF gagal disimpan ulang. Coba lagi.' });
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'MP4 gagal disimpan ulang. Coba lagi.' });
     } finally {
       setBusy(null);
     }
@@ -555,8 +571,10 @@ export default function Result() {
     navigate('/setup');
   };
 
-  const gifPercent =
-    gifProgress && gifProgress.total > 0 ? Math.min(100, Math.round((gifProgress.done / gifProgress.total) * 100)) : 0;
+  const videoPercent =
+    videoProgress && videoProgress.total > 0
+      ? Math.min(100, Math.round((videoProgress.done / videoProgress.total) * 100))
+      : 0;
 
   return (
     <div className="result-page">
@@ -700,7 +718,7 @@ export default function Result() {
             </div>
             <p className="field-hint">
               Dipakai untuk semua unduhan: <span className="mono">{fileName}.png</span>,{' '}
-              <span className="mono">{fileName}-4x6.png</span>, dan <span className="mono">{fileName}.gif</span>. Spasi
+              <span className="mono">{fileName}-4x6.png</span>, dan <span className="mono">{fileName}.mp4</span>. Spasi
               dan simbol diganti tanda hubung.
             </p>
           </div>
@@ -723,18 +741,18 @@ export default function Result() {
             </span>
           </div>
 
-          <div className="result-gif-style">
-            <span className="field-label">Gaya GIF</span>
-            <div className="segmented" role="group" aria-label="Gaya animasi GIF">
+          <div className="result-video-style">
+            <span className="field-label">Gaya video</span>
+            <div className="segmented" role="group" aria-label="Gaya animasi video">
               <button
                 type="button"
-                aria-pressed={gifStyle === 'live'}
-                onClick={() => chooseGifStyle('live')}
+                aria-pressed={videoStyle === 'live'}
+                onClick={() => chooseVideoStyle('live')}
                 disabled={busy !== null}
               >
-                {gifStyle === 'live' && (
+                {videoStyle === 'live' && (
                   <motion.span
-                    layoutId="gif-style-pill"
+                    layoutId="video-style-pill"
                     className="lg-seg-thumb"
                     transition={springSnappy}
                     aria-hidden="true"
@@ -744,13 +762,13 @@ export default function Result() {
               </button>
               <button
                 type="button"
-                aria-pressed={gifStyle === 'slideshow'}
-                onClick={() => chooseGifStyle('slideshow')}
+                aria-pressed={videoStyle === 'slideshow'}
+                onClick={() => chooseVideoStyle('slideshow')}
                 disabled={busy !== null}
               >
-                {gifStyle === 'slideshow' && (
+                {videoStyle === 'slideshow' && (
                   <motion.span
-                    layoutId="gif-style-pill"
+                    layoutId="video-style-pill"
                     className="lg-seg-thumb"
                     transition={springSnappy}
                     aria-hidden="true"
@@ -777,32 +795,41 @@ export default function Result() {
             <motion.button
               type="button"
               className="btn btn-secondary"
-              onClick={createGif}
-              disabled={busy !== null || !finalCanvas || gifInfo !== null}
-              whileHover={busy === null && finalCanvas && gifInfo === null ? { y: -1.5 } : undefined}
-              whileTap={busy === null && finalCanvas && gifInfo === null ? { scale: 0.97 } : undefined}
+              onClick={createVideo}
+              disabled={busy !== null || !finalCanvas || videoInfo !== null}
+              whileHover={busy === null && finalCanvas && videoInfo === null ? { y: -1.5 } : undefined}
+              whileTap={busy === null && finalCanvas && videoInfo === null ? { scale: 0.97 } : undefined}
               transition={springSnappy}
             >
-              {busy === 'gif' ? <span className="spinner" aria-hidden="true" /> : <Film aria-hidden="true" />}
-              {busy === 'gif' ? 'Membuat GIF…' : gifInfo ? 'GIF sudah dibuat' : gifStyle === 'live' ? 'Buat GIF Live' : 'Buat GIF'}
+              {busy === 'video' ? <span className="spinner" aria-hidden="true" /> : <Film aria-hidden="true" />}
+              {busy === 'video'
+                ? 'Membuat MP4…'
+                : videoInfo
+                  ? 'MP4 sudah dibuat'
+                  : videoStyle === 'live'
+                    ? 'Buat MP4 Live'
+                    : 'Buat MP4'}
             </motion.button>
           </div>
           <p className="field-hint result-specs">
             Lembar 4×6 berukuran tepat {SHEET_WIDTH}×{SHEET_HEIGHT} px berisi dua salinan dan garis potong di tengah.{' '}
-            {gifStyle === 'live'
+            {videoStyle === 'live'
               ? hasCameraLive
-                ? 'GIF Foto Live memutar rekaman gerak sebelum jepret lalu berhenti di pose akhir.'
-                : 'GIF Foto Live memutar gerak lembut sebelum berhenti tajam di pose akhir.'
-              : 'GIF Slideshow berputar antar pose dengan transisi lembut.'}
+                ? 'MP4 Foto Live memutar rekaman gerak sebelum jepret lalu berhenti di pose akhir.'
+                : 'MP4 Foto Live memutar gerak lembut sebelum berhenti tajam di pose akhir.'
+              : 'MP4 Slideshow berputar antar pose dengan transisi lembut.'}
           </p>
 
-          {busy === 'gif' && gifProgress && (
-            <div className="gif-progress" role="group" aria-label="Kemajuan pembuatan GIF">
-              <div className="gif-progress-head">
+          {busy === 'video' && videoProgress && (
+            <div className="video-progress" role="group" aria-label="Kemajuan pembuatan video MP4">
+              <div className="video-progress-head">
                 <span>
-                  <strong>Membuat GIF…</strong> {gifPercent}% ({gifProgress.done}/{gifProgress.total} tahap)
+                  <strong>Membuat MP4…</strong>{' '}
+                  {videoProgress.total > 0
+                    ? `${videoPercent}% (${videoProgress.done}/${videoProgress.total} tahap)`
+                    : 'menyiapkan…'}
                 </span>
-                <button type="button" className="btn btn-quiet btn-sm" onClick={cancelGif}>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={cancelVideo}>
                   <X aria-hidden="true" /> Batalkan
                 </button>
               </div>
@@ -811,44 +838,56 @@ export default function Result() {
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={gifPercent}
-                aria-label="Kemajuan pembuatan GIF"
+                aria-valuenow={videoPercent}
+                aria-label="Kemajuan pembuatan video MP4"
               >
                 <motion.span
                   className="progress-fill"
                   initial={false}
-                  animate={{ width: `${gifPercent}%` }}
+                  animate={{ width: `${videoPercent}%` }}
                   transition={{ duration: 0.28, ease: 'easeOut' }}
                 />
               </div>
-              <p className="field-hint">Setiap pose digambar dan dikodekan di Web Worker. Kamu bisa membatalkan kapan saja.</p>
+              <p className="field-hint">
+                Setiap pose digambar di perangkat, lalu dikodekan sebagai H.264/MP4 30 fps. Kamu bisa membatalkan kapan
+                saja.
+              </p>
             </div>
           )}
 
-          {gifInfo && (
+          {videoInfo && (
             <motion.div
-              className="gif-result"
+              className="video-result"
               initial={{ opacity: 0, y: 12, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
-              <div className="gif-result-art clay-inset">
-                <img src={gifInfo.url} alt={`Pratinjau GIF bergerak dari hasil ${frameName}`} />
+              <div className="video-result-art clay-inset">
+                <video
+                  ref={videoPreviewRef}
+                  src={videoInfo.url}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  aria-label={`Pratinjau video MP4 dari hasil ${frameName}`}
+                />
               </div>
-              <div className="gif-result-copy">
-                <strong>{gifInfo.style === 'live' ? 'GIF Foto Live siap' : 'GIF siap'}</strong>
+              <div className="video-result-copy">
+                <strong>{videoInfo.style === 'live' ? 'MP4 Foto Live siap' : 'MP4 siap'}</strong>
                 <span className="mono">
-                  {gifInfo.width}×{gifInfo.height} px · {gifInfo.frames} frame · {Math.round(gifInfo.blob.size / 1024)} KB
+                  {videoInfo.width}×{videoInfo.height} px · {videoInfo.frames} frame ·{' '}
+                  {(videoInfo.durationMs / 1000).toFixed(1).replace('.', ',')} dtk · {Math.round(videoInfo.blob.size / 1024)} KB
                 </span>
                 <p>
-                  {gifInfo.style === 'live'
-                    ? gifInfo.usedCameraLive
-                      ? LIVE_CAMERA_GIF_NOTE
-                      : LIVE_MOTION_GIF_NOTE
-                    : SLIDESHOW_GIF_NOTE}
+                  {videoInfo.style === 'live'
+                    ? videoInfo.usedCameraLive
+                      ? LIVE_CAMERA_VIDEO_NOTE
+                      : LIVE_MOTION_VIDEO_NOTE
+                    : SLIDESHOW_VIDEO_NOTE}
                 </p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={downloadGifAgain}>
-                  <Download aria-hidden="true" /> Unduh GIF lagi
+                <button type="button" className="btn btn-secondary btn-sm" onClick={downloadVideoAgain}>
+                  <Download aria-hidden="true" /> Unduh MP4 lagi
                 </button>
               </div>
             </motion.div>

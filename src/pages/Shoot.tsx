@@ -1161,7 +1161,7 @@ export default function Shoot() {
                     aria-pressed={livePhotoOn}
                     onClick={toggleLivePhoto}
                     disabled={running}
-                    title="Rekam gerakan singkat sebelum foto dijepret untuk GIF Foto Live"
+                    title="Rekam gerakan singkat sebelum foto dijepret untuk MP4 Foto Live"
                   >
                     <CircleDot aria-hidden="true" /> Foto Live
                   </button>

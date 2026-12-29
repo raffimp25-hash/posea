@@ -1,5 +1,5 @@
-/* ==========================================================================
-   Posea · App pages (studio, shoot, review, editor, result, apps, feedback, legal)
+﻿/* ==========================================================================
+   Posea Â· App pages (studio, shoot, review, editor, result, apps, feedback, legal)
    Reuses tokens.css vocabulary. Unlayered, mobile-last.
    ========================================================================== */
 
@@ -1930,14 +1930,14 @@
   color: var(--muted);
   padding-left: 4px;
 }
-.result-gif-style {
+.result-video-style {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
-.result-gif-style .segmented {
+.result-video-style .segmented {
   flex: none;
 }
 .result-secondary-row {
@@ -1952,7 +1952,7 @@
 .result-specs {
   margin-top: -8px;
 }
-.gif-progress {
+.video-progress {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1961,7 +1961,7 @@
   background: #eef0f3;
   box-shadow: var(--shadow-inset);
 }
-.gif-progress-head {
+.video-progress-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1970,7 +1970,7 @@
   font-size: 14px;
   color: var(--ink-soft);
 }
-.gif-progress-head .btn {
+.video-progress-head .btn {
   --btn-h: 36px;
   padding-inline: 10px;
   color: #8a3b36;
@@ -1989,7 +1989,7 @@
   background: linear-gradient(90deg, #6e7781, #2c3036);
   transition: width 0.25s var(--ease);
 }
-.gif-result {
+.video-result {
   display: flex;
   gap: 14px;
   padding: 14px;
@@ -1997,7 +1997,7 @@
   background: #eef0f3;
   box-shadow: var(--shadow-inset);
 }
-.gif-result-art {
+.video-result-art {
   flex: none;
   width: 104px;
   border-radius: 14px;
@@ -2006,34 +2006,34 @@
   box-shadow: var(--shadow-inset);
   align-self: flex-start;
 }
-.gif-result-art img {
+.video-result-art img, .video-result-art video {
   width: 100%;
   height: auto;
 }
-.gif-result-copy {
+.video-result-copy {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 5px;
   min-width: 0;
 }
-.gif-result-copy strong {
+.video-result-copy strong {
   font-family: var(--font-display);
   font-size: 21px;
   font-weight: 580;
   letter-spacing: -0.02em;
   line-height: 1.1;
 }
-.gif-result-copy .mono {
+.video-result-copy .mono {
   color: var(--muted);
   font-size: 13px;
 }
-.gif-result-copy p {
+.video-result-copy p {
   color: var(--muted);
   font-size: 13.5px;
   line-height: 1.5;
 }
-.gif-result-copy .btn {
+.video-result-copy .btn {
   --btn-h: 40px;
   margin-top: 4px;
 }
@@ -2930,10 +2930,10 @@
   .result-secondary-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .gif-result {
+  .video-result {
     flex-direction: column;
   }
-  .gif-result-art {
+  .video-result-art {
     width: 132px;
   }
   .result-history-note {

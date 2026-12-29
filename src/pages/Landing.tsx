@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
 import {
@@ -64,7 +64,7 @@ const SONG_DEMO: SongInfo = { title: 'Senja di Jendela', artist: 'Posea Studio' 
 const BASE = import.meta.env.BASE_URL;
 
 const ANGKA = ['nol', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
-/** Indonesian number words for the counts shown in headings (0–99). */
+/** Indonesian number words for the counts shown in headings (0â€“99). */
 function terbilang(n: number): string {
   if (n < 12) return ANGKA[n] ?? String(n);
   if (n < 20) return `${ANGKA[n - 10]} belas`;
@@ -310,7 +310,7 @@ function Hero() {
           </motion.h1>
           <motion.p className="hero-lead" variants={fadeUp}>
             Pilih dari {FRAME_COUNT_WORDS} frame photostrip asli dengan jendela transparan, jepret berurutan, lalu simpan
-            PNG, lembar 4×6, atau GIF bergerak. Semua diproses langsung di perambanmu.
+            PNG, lembar 4Ã—6, atau video MP4. Semua diproses langsung di perambanmu.
           </motion.p>
           <motion.div className="hero-actions" variants={fadeUp}>
             <Link to="/setup" className="btn btn-primary btn-lg">
@@ -493,17 +493,17 @@ function StepsSection() {
             </span>
             <div className="step-copy">
               <h3>Hias, lalu simpan sesuai kebutuhan.</h3>
-              <p>Tempel stiker dan teks, lalu unduh PNG resolusi tinggi, lembar cetak 4×6, atau GIF bergerak.</p>
+              <p>Tempel stiker dan teks, lalu unduh PNG resolusi tinggi, lembar cetak 4Ã—6, atau video MP4.</p>
             </div>
             <div className="step-visual step-files clay-sm" aria-hidden="true">
               <span className="file-pill">
-                <Download /> PNG · 1600 px
+                <Download /> PNG Â· 1600 px
               </span>
               <span className="file-pill">
-                <Printer /> 4×6 · 1200×1800
+                <Printer /> 4Ã—6 Â· 1200Ã—1800
               </span>
               <span className="file-pill">
-                <Film /> GIF · 11 fps
+                <Film /> MP4 Â· 30 fps
               </span>
             </div>
           </motion.li>
@@ -522,7 +522,7 @@ const LANDING_SHAPES: { id: LandingShapeFilter; label: string }[] = [
   { id: 'all', label: 'Semua bentuk' },
   { id: 'strip3', label: 'Strip 3' },
   { id: 'strip4', label: 'Strip 4' },
-  { id: 'grid4', label: 'Kotak 2×2' },
+  { id: 'grid4', label: 'Kotak 2Ã—2' },
   { id: 'grid6', label: 'Kotak 6' },
 ];
 
@@ -599,7 +599,7 @@ function GallerySection() {
               {FRAME_COUNT_WORDS_CAP} frame, <em>bukan templat biasa.</em>
             </h2>
             <p className="section-lead">
-              Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan — mulai dari krom Y2K, denim Korea,
+              Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan â€” mulai dari krom Y2K, denim Korea,
               kolase pop, sampai langit malam. Arahkan kursor untuk mengangkat frame, lalu klik untuk melihat pratinjau penuh.
             </p>
           </div>
@@ -709,7 +709,7 @@ function GallerySection() {
       <div className="wrap">
         <div className="frames-foot">
           <p>
-            Menampilkan {list.length} frame · Arahkan kursor untuk mengangkat, klik untuk pratinjau penuh. Punya PNG
+            Menampilkan {list.length} frame Â· Arahkan kursor untuk mengangkat, klik untuk pratinjau penuh. Punya PNG
             sendiri? Unggah di studio.
           </p>
           <Link to="/setup" className="link-quiet">
@@ -758,7 +758,7 @@ function GallerySection() {
               </div>
               <div className="frame-modal-body">
                 <p className="frame-modal-meta">
-                  {inspectedFrame.categoryLabel} · {formatFrameShape(inspectedFrame)} · {inspectedFrame.poses} pose
+                  {inspectedFrame.categoryLabel} Â· {formatFrameShape(inspectedFrame)} Â· {inspectedFrame.poses} pose
                 </p>
                 <h3 id="frame-modal-title">{inspectedFrame.name}</h3>
                 <p className="frame-modal-blurb">{inspectedFrame.blurb}</p>
@@ -842,7 +842,7 @@ function SheetPreview() {
         }}
         className="sheet-preview"
         role="img"
-        aria-label="Contoh lembar cetak 4×6 berisi dua salinan foto dengan garis potong di tengah"
+        aria-label="Contoh lembar cetak 4Ã—6 berisi dua salinan foto dengan garis potong di tengah"
       />
     </div>
   );
@@ -923,7 +923,7 @@ function FeatureBento() {
               Setelah dibuka sekali, seluruh aplikasi, font, dan frame tersimpan di perangkat. Pasang ke layar utama
               lewat menu peramban.
             </p>
-            <span className="bento-foot mono">PWA · bisa dipasang</span>
+            <span className="bento-foot mono">PWA Â· bisa dipasang</span>
           </motion.article>
 
           <motion.article
@@ -945,24 +945,24 @@ function FeatureBento() {
             whileHover={{ y: -3 }}
             transition={springSoft}
           >
-            <h3>Lembar 4×6 siap potong.</h3>
-            <p>Dua salinan dalam satu lembar 1200×1800 px, lengkap dengan garis potong di tengah.</p>
+            <h3>Lembar 4Ã—6 siap potong.</h3>
+            <p>Dua salinan dalam satu lembar 1200Ã—1800 px, lengkap dengan garis potong di tengah.</p>
             <SheetPreview />
           </motion.article>
 
           <motion.article
-            className="bento-card bento-gif clay tint-rose"
+            className="bento-card bento-video clay tint-rose"
             variants={fadeUp}
             whileHover={{ y: -3 }}
             transition={springSoft}
           >
-            <h3>GIF yang bergerak pelan.</h3>
-            <p>Tiap pose ditahan sekitar satu detik dengan transisi lembut di 11 fps. Lebar maksimal 420 px.</p>
-            <div className="gif-stack bento-visual" aria-hidden="true">
-              <img src={`${BASE}demo/portrait-4.jpg`} alt="" loading="lazy" className="gif-a" />
-              <img src={`${BASE}demo/portrait-5.jpg`} alt="" loading="lazy" className="gif-b" />
-              <img src={`${BASE}demo/portrait-6.jpg`} alt="" loading="lazy" className="gif-c" />
-              <span className="gif-badge mono">GIF · 11 fps</span>
+            <h3>Video MP4 yang bergerak pelan.</h3>
+            <p>Tiap pose ditahan sekitar satu detik dengan transisi lembut di 30 fps. Lebar maksimal 540 px.</p>
+            <div className="clip-stack bento-visual" aria-hidden="true">
+              <img src={`${BASE}demo/portrait-4.jpg`} alt="" loading="lazy" className="clip-a" />
+              <img src={`${BASE}demo/portrait-5.jpg`} alt="" loading="lazy" className="clip-b" />
+              <img src={`${BASE}demo/portrait-6.jpg`} alt="" loading="lazy" className="clip-c" />
+              <span className="clip-badge mono">MP4 Â· 30 fps</span>
             </div>
           </motion.article>
 
@@ -1128,7 +1128,7 @@ function BilikSection() {
               </div>
               <div className="bareng-mock-link">
                 <LinkIcon aria-hidden="true" />
-                <span className="mono">#/bareng?u=…</span>
+                <span className="mono">#/bareng?u=â€¦</span>
               </div>
               <div className="bareng-mock-card bareng-mock-b">
                 <img src={`${BASE}demo/portrait-5.jpg`} alt="" loading="lazy" decoding="async" />
@@ -1166,7 +1166,7 @@ function BilikSection() {
                 </Link>
               </div>
               <p className="bilik-note">
-                Deteksi gestur memuat model sekali saat internet tersedia; tombol “Tahan = blur” tetap bisa dipakai
+                Deteksi gestur memuat model sekali saat internet tersedia; tombol â€œTahan = blurâ€ tetap bisa dipakai
                 kapan saja.
               </p>
             </div>
@@ -1212,7 +1212,7 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
   },
   {
     q: 'Bagaimana cara bermain Foto Kita Blur?',
-    a: 'Nyalakan kamera, lalu angkat dua jari (gestur peace) di depan kamera untuk membuat gambar melembut; turunkan tangan untuk menajamkannya lagi. Kamu juga bisa menekan dan menahan tombol “Tahan = blur”. Ambil dua jepretan untuk mendapat halaman koran kecil, atau rekam klip lima detik.',
+    a: 'Nyalakan kamera, lalu angkat dua jari (gestur peace) di depan kamera untuk membuat gambar melembut; turunkan tangan untuk menajamkannya lagi. Kamu juga bisa menekan dan menahan tombol â€œTahan = blurâ€. Ambil dua jepretan untuk mendapat halaman koran kecil, atau rekam klip lima detik.',
   },
   {
     q: 'Bisakah memakai frame PNG sendiri?',
@@ -1220,7 +1220,7 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
   },
   {
     q: 'Apakah hasilnya siap dicetak?',
-    a: 'Siap. Lembar 4×6 berukuran tepat 1200×1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10×15 cm tanpa skala tambahan. PNG utama berukuran 1600 piksel (1200 piksel untuk strip tinggi), dan GIF bergerak dibuat di Web Worker.',
+    a: 'Siap. Lembar 4Ã—6 berukuran tepat 1200Ã—1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10Ã—15 cm tanpa skala tambahan. PNG utama berukuran 1600 piksel (1200 piksel untuk strip tinggi), dan video MP4 30 fps dibuat langsung di peramban.',
   },
 ];
 
@@ -1296,17 +1296,17 @@ function FaqSection() {
 const INSTALL_STEPS: Record<'android' | 'ios' | 'desktop', string[]> = {
   android: [
     'Buka Posea di Chrome untuk Android.',
-    'Ketuk “Pasang aplikasi” di bawah, atau menu ⋮ lalu “Tambahkan ke layar utama”.',
+    'Ketuk â€œPasang aplikasiâ€ di bawah, atau menu â‹® lalu â€œTambahkan ke layar utamaâ€.',
     'Konfirmasi. Ikon Posea muncul di layar utama dan bisa dibuka tanpa sinyal.',
   ],
   ios: [
     'Buka Posea di Safari.',
-    'Ketuk tombol Bagikan, lalu pilih “Tambahkan ke Layar Utama”.',
-    'Ketuk “Tambah”. Posea tampil seperti aplikasi biasa di layar utama.',
+    'Ketuk tombol Bagikan, lalu pilih â€œTambahkan ke Layar Utamaâ€.',
+    'Ketuk â€œTambahâ€. Posea tampil seperti aplikasi biasa di layar utama.',
   ],
   desktop: [
     'Buka Posea di Chrome atau Edge.',
-    'Klik ikon pasang di bilah alamat, atau menu ⋮ lalu “Pasang Posea”.',
+    'Klik ikon pasang di bilah alamat, atau menu â‹® lalu â€œPasang Poseaâ€.',
     'Setujui. Posea terbuka di jendela sendiri dan tetap bekerja saat offline.',
   ],
 };
@@ -1595,10 +1595,10 @@ function SiteFooter() {
       </div>
       <div className="wrap footer-bottom">
         <p>
-          © {new Date().getFullYear()} {BRAND.name}. Dibuat untuk dijalankan di perangkatmu.
+          Â© {new Date().getFullYear()} {BRAND.name}. Dibuat untuk dijalankan di perangkatmu.
         </p>
         <p className="footer-credit">
-          {BRAND.demoCredit} · Ikon: Lucide · Huruf: Fraunces, Plus Jakarta Sans, IBM Plex Mono
+          {BRAND.demoCredit} Â· Ikon: Lucide Â· Huruf: Fraunces, Plus Jakarta Sans, IBM Plex Mono
         </p>
       </div>
     </footer>

@@ -24,7 +24,7 @@ export function hasPixelEffect(filter: FilterParams): boolean {
 }
 
 /**
- * One pixel pipeline for every surface: preview, PNG, 4×6 sheet, and GIF.
+ * One pixel pipeline for every surface: preview, PNG, 4×6 sheet, and MP4.
  * Keeping filters out of CSS guarantees the download matches what you see.
  */
 export function applyFilter(ctx: CanvasRenderingContext2D, filter: FilterParams): void {

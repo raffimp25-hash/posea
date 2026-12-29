@@ -12,7 +12,7 @@ export default defineConfig({
         name: 'Posea',
         short_name: 'Posea',
         description:
-          'Photobooth online dengan frame editorial, kamera multi-pose, editor, dan ekspor PNG, 4×6, serta GIF. Semua diproses di perangkatmu.',
+          'Photobooth online dengan frame editorial, kamera multi-pose, editor, dan ekspor PNG, 4×6, serta MP4. Semua diproses di perangkatmu.',
         lang: 'id',
         start_url: './',
         scope: './',

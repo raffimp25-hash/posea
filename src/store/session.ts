@@ -20,7 +20,7 @@ export interface SessionState {
   songCover: string | null;
   customFrame: CustomFrame | null;
   photos: string[];
-  /** Pre-shutter Live Photo frames captured right before each pose (per slot index). */
+  /** Pre-shutter Foto Live frames captured right before each pose (per slot index). */
   liveClips: string[][];
   livePhotoOn: boolean;
   layers: DrawLayer[];

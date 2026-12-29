@@ -1,3 +1,4 @@
+import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { renderComposition, type RenderOptions } from '../frames/engine';
 import { MONO } from '../frames/draw-utils';
 import type { AnyLayout } from '../frames/types';
@@ -15,11 +16,12 @@ export function exportWidthFor(layout: AnyLayout): number {
   return layout.height / layout.width > 1.8 ? 1200 : 1600;
 }
 
-export function gifWidthFor(layout: AnyLayout): number {
+/** MP4 widths: tall strips stay narrow, wider layouts get more pixels. */
+export function videoWidthFor(layout: AnyLayout): number {
   const ratio = layout.height / layout.width;
-  if (ratio > 2.4) return 300;
-  if (ratio > 1.6) return 360;
-  return 420;
+  if (ratio > 2.4) return 420;
+  if (ratio > 1.6) return 480;
+  return 540;
 }
 
 export function renderFinal(base: ExportBase): Promise<HTMLCanvasElement> {
@@ -90,7 +92,7 @@ type PickerWindow = Window & {
 
 /**
  * Ask where to save *before* doing heavy work. On Chromium desktop the native
- * Save dialog lets people download PNG, 4×6 sheet, and GIF one after another
+ * Save dialog lets people download PNG, 4×6 sheet, and MP4 one after another
  * without the browser's "multiple automatic downloads" block. Browsers
  * without the picker (or calls without a user gesture) fall back to a plain
  * download link, which is what the app used before.
@@ -203,21 +205,22 @@ export async function buildSheetBlob(base: ExportBase): Promise<{ blob: Blob; co
 }
 
 /* ------------------------------------------------------------------ */
-/* Animated GIF (Foto Live + Slideshow)                                */
+/* Animated MP4 (Foto Live + Slideshow)                                */
 /* ------------------------------------------------------------------ */
-export type GifStyle = 'live' | 'slideshow';
+export type VideoStyle = 'live' | 'slideshow';
 
-export interface GifResult {
+export interface VideoResult {
   blob: Blob;
   width: number;
   height: number;
   frames: number;
+  durationMs: number;
   holdMs: number;
   usedCameraLive: boolean;
 }
 
-export interface GifOptions {
-  style?: GifStyle;
+export interface VideoOptions {
+  style?: VideoStyle;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -228,9 +231,12 @@ function abortError(): Error {
   return err;
 }
 
+const VIDEO_FPS = 30;
 const LIVE_MOTION_FRAMES = 14;
 const LIVE_MOTION_DELAY_MS = 92;
 const LIVE_HOLD_MS = 620;
+const SLIDESHOW_TRANSITION_COUNT = 3;
+const SLIDESHOW_TRANSITION_MS = 90;
 
 export interface LivePreviewFrame {
   canvas: HTMLCanvasElement;
@@ -291,7 +297,7 @@ function liveStepRenderParams(
 
 /**
  * Renders a lightweight sequence of canvases for instant real-time Foto Live
- * stage playback on the Result screen, matching the exported GIF timing.
+ * stage playback on the Result screen, matching the exported MP4 timing.
  */
 export async function renderLivePreviewFrames(
   base: ExportBase,
@@ -318,152 +324,192 @@ export async function renderLivePreviewFrames(
   return frames;
 }
 
+function framesForMs(ms: number): number {
+  return Math.max(1, Math.round((ms / 1000) * VIDEO_FPS));
+}
+
+async function pickAvcConfig(width: number, height: number, bitrate: number): Promise<VideoEncoderConfig | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42001f', 'avc1.42001e']) {
+    const config: VideoEncoderConfig = {
+      codec,
+      width,
+      height,
+      bitrate,
+      framerate: VIDEO_FPS,
+      avc: { format: 'avc' },
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (support.supported) return support.config ?? config;
+    } catch {
+      // Coba kandidat codec berikutnya.
+    }
+  }
+  return null;
+}
+
+async function renderVideoStep(
+  base: ExportBase,
+  photos: string[],
+  width: number,
+  height: number,
+  extra: Partial<Pick<RenderOptions, 'layers' | 'slotZoom' | 'slotPanX' | 'slotPanY'>> = {},
+): Promise<HTMLCanvasElement> {
+  const rendered = await renderComposition({ ...base, ...extra, photos, width, selectedLayerId: null });
+  if (rendered.width === width && rendered.height === height) return rendered;
+  // H.264 butuh dimensi genap; gambar ulang kanvas ganjil ke kanvas target.
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+  ctx.drawImage(rendered, 0, 0, rendered.width, rendered.height, 0, 0, width, height);
+  return canvas;
+}
+
 /**
- * Renders animated GIFs in two styles:
+ * Renders a silent H.264 MP4 at a constant 30 fps with WebCodecs + mp4-muxer
+ * in two styles:
  * - 'live' (default): plays pre-shutter Live Photo motion in every slot (or subtle
  *   ease-out settle motion when photos came from the gallery) before locking onto the
  *   crisp final photo frame, just like iOS Live Photo / Korean photobooths.
  * - 'slideshow': cycles each pose across the frame with soft cross-fade transitions.
  */
-export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise<GifResult> {
+export async function buildMp4(base: ExportBase, opts: VideoOptions = {}): Promise<VideoResult> {
   const { signal, onProgress, style = 'live' } = opts;
   const poses = base.layout.slots.length;
-  const width = gifWidthFor(base.layout);
-  const height = Math.max(2, Math.round((width * base.layout.height) / base.layout.width));
+  const width = videoWidthFor(base.layout);
+  const height = Math.max(2, Math.round((width * base.layout.height) / base.layout.width / 2) * 2);
+  const bitrate = Math.min(4_000_000, Math.max(1_200_000, Math.round(width * height * 4.5)));
 
-  const buffers: ArrayBuffer[] = [];
-  let delays: number[] = [];
+  if (signal?.aborted) throw abortError();
+  const config = await pickAvcConfig(width, height, bitrate);
+  if (!config) {
+    throw new Error(
+      'Peramban ini belum bisa membuat MP4 (butuh WebCodecs H.264). Coba Chrome, Edge, atau Safari terbaru.',
+    );
+  }
+
+  // 1. Render every distinct step, then lay it out on a constant 30 fps timeline.
+  const timeline: HTMLCanvasElement[] = [];
   let usedCameraLive = false;
-  let totalSteps = poses + poses * 3;
-  let holdMs = poses <= 3 ? 1050 : poses <= 4 ? 880 : 720;
+  let holdMs: number;
+  let renderSteps: number;
+  let totalFrames: number;
+  let total: number;
 
   if (style === 'live') {
     holdMs = LIVE_HOLD_MS;
-    const rawClips = base.liveClips ?? [];
-    usedCameraLive = rawClips.some((c) => Array.isArray(c) && c.length > 0);
+    usedCameraLive = (base.liveClips ?? []).some((c) => Array.isArray(c) && c.length > 0);
     const stepCount = LIVE_MOTION_FRAMES + 1;
-    totalSteps = stepCount * 2;
-
+    renderSteps = stepCount;
+    totalFrames = LIVE_MOTION_FRAMES * framesForMs(LIVE_MOTION_DELAY_MS) + framesForMs(LIVE_HOLD_MS);
+    total = stepCount + totalFrames;
     for (let s = 0; s < stepCount; s++) {
       if (signal?.aborted) throw abortError();
       const p = liveStepRenderParams(base, s, poses);
-      const canvas = await renderComposition({
-        ...base,
-        photos: p.photosForStep,
-        width,
-        selectedLayerId: null,
+      const canvas = await renderVideoStep(base, p.photosForStep, width, height, {
         slotZoom: p.slotZoom,
         slotPanX: p.slotPanX,
         slotPanY: p.slotPanY,
       });
-      if (signal?.aborted) throw abortError();
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
-      const data = ctx.getImageData(0, 0, width, height).data;
-      buffers.push(data.buffer as ArrayBuffer);
-      delays.push(p.isFinalFreeze ? LIVE_HOLD_MS : LIVE_MOTION_DELAY_MS);
-      onProgress?.(s + 1, totalSteps);
+      const count = framesForMs(p.isFinalFreeze ? LIVE_HOLD_MS : LIVE_MOTION_DELAY_MS);
+      for (let n = 0; n < count; n++) timeline.push(canvas);
+      onProgress?.(s + 1, total);
     }
   } else {
-    const transitionDelayMs = 90;
-    const stepCount = poses;
-    totalSteps = stepCount + stepCount * 3;
+    holdMs = poses <= 3 ? 1050 : poses <= 4 ? 880 : 720;
+    renderSteps = poses;
+    const holdFrames = framesForMs(holdMs);
+    const transitionFrames = framesForMs(SLIDESHOW_TRANSITION_MS);
+    totalFrames = poses * (holdFrames + SLIDESHOW_TRANSITION_COUNT * transitionFrames);
+    total = poses + totalFrames;
+    const poseCanvases: HTMLCanvasElement[] = [];
     for (let i = 0; i < poses; i++) {
       if (signal?.aborted) throw abortError();
       const photos: string[] = Array.from({ length: poses }, () => base.photos?.[i] ?? '');
-      const canvas = await renderComposition({ ...base, photos, width, layers: [], selectedLayerId: null });
-      if (signal?.aborted) throw abortError();
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
-      const data = ctx.getImageData(0, 0, width, height).data;
-      buffers.push(data.buffer as ArrayBuffer);
-      delays.push(transitionDelayMs);
-      onProgress?.(i + 1, totalSteps);
+      const canvas = await renderVideoStep(base, photos, width, height, { layers: [] });
+      poseCanvases.push(canvas);
+      onProgress?.(i + 1, total);
+    }
+    for (let i = 0; i < poses; i++) {
+      const from = poseCanvases[i];
+      const to = poseCanvases[(i + 1) % poses];
+      for (let n = 0; n < holdFrames; n++) timeline.push(from);
+      for (let t = 1; t <= SLIDESHOW_TRANSITION_COUNT; t++) {
+        const blended = document.createElement('canvas');
+        blended.width = width;
+        blended.height = height;
+        const ctx = blended.getContext('2d');
+        if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+        ctx.drawImage(from, 0, 0);
+        ctx.globalAlpha = t / (SLIDESHOW_TRANSITION_COUNT + 1);
+        ctx.drawImage(to, 0, 0);
+        for (let n = 0; n < transitionFrames; n++) timeline.push(blended);
+      }
     }
   }
 
-  return new Promise<GifResult>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError());
-      return;
-    }
-    const worker = new Worker(new URL('./gif.worker.ts', import.meta.url), { type: 'module' });
-    let settled = false;
-    const renderDone = style === 'live' ? buffers.length : poses;
-    const cleanup = () => {
-      worker.onmessage = null;
-      worker.onerror = null;
-      worker.terminate();
-      signal?.removeEventListener('abort', onAbort);
-    };
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(abortError());
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
+  if (timeline.length === 0) throw new Error('Tidak ada foto untuk dibuat video.');
 
-    worker.onmessage = (event: MessageEvent) => {
-      const data = event.data as
-        | { type: 'progress'; done: number; total: number }
-        | { type: 'done'; buffer: ArrayBuffer; frames: number }
-        | { type: 'error'; message: string };
-      if (data.type === 'progress') {
-        onProgress?.(renderDone + data.done, renderDone + data.total);
-        return;
-      }
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (data.type === 'error') {
-        reject(new Error(data.message));
-        return;
-      }
-      resolve({
-        blob: new Blob([data.buffer], { type: 'image/gif' }),
-        width,
-        height,
-        frames: data.frames,
-        holdMs,
-        usedCameraLive,
-      });
-    };
-    worker.onerror = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error('Pembuat GIF berhenti mendadak. Coba lagi dengan foto lebih sedikit.'));
-    };
-
-    if (style === 'live') {
-      worker.postMessage(
-        {
-          type: 'encodeSequence',
-          width,
-          height,
-          buffers,
-          delays,
-          paletteIndex: buffers.length - 1,
-          loopCrossfadeMs: 0,
-        },
-        buffers,
-      );
-    } else {
-      worker.postMessage(
-        {
-          type: 'encode',
-          width,
-          height,
-          buffers,
-          holdMs,
-          transitionCount: 2,
-          transitionDelayMs: 90,
-        },
-        buffers,
-      );
-    }
+  // 2. Encode H.264 and mux into a regular MP4 with the index up front (fast start).
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: { codec: 'avc', width, height, frameRate: VIDEO_FPS },
+    fastStart: 'in-memory',
   });
+  const encState: { error: Error | null } = { error: null };
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (err) => {
+      encState.error = err instanceof Error ? err : new Error(String(err));
+    },
+  });
+  encoder.configure(config);
+
+  const encodeFailed = () =>
+    new Error('Video MP4 gagal dikodekan di peramban ini. Coba muat ulang halaman atau pakai peramban lain.');
+
+  try {
+    for (let i = 0; i < timeline.length; i++) {
+      if (signal?.aborted) throw abortError();
+      if (encState.error) throw encodeFailed();
+      const timestamp = Math.round((i * 1_000_000) / VIDEO_FPS);
+      const nextTimestamp = Math.round(((i + 1) * 1_000_000) / VIDEO_FPS);
+      const frame = new VideoFrame(timeline[i], { timestamp, duration: nextTimestamp - timestamp });
+      encoder.encode(frame, { keyFrame: i % VIDEO_FPS === 0 });
+      frame.close();
+      onProgress?.(renderSteps + i + 1, total);
+      while (encoder.encodeQueueSize > 6) {
+        if (signal?.aborted) throw abortError();
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 6));
+      }
+    }
+    if (signal?.aborted) throw abortError();
+    await encoder.flush();
+    if (encState.error) throw encodeFailed();
+  } catch (err) {
+    try {
+      encoder.close();
+    } catch {
+      // Encoder sudah berhenti.
+    }
+    throw err;
+  }
+  encoder.close();
+  muxer.finalize();
+
+  return {
+    blob: new Blob([target.buffer], { type: 'video/mp4' }),
+    width,
+    height,
+    frames: totalFrames,
+    durationMs: Math.round((totalFrames * 1000) / VIDEO_FPS),
+    holdMs,
+    usedCameraLive,
+  };
 }
 
 /* ------------------------------------------------------------------ */
