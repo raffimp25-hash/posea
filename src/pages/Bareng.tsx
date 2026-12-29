@@ -15,17 +15,20 @@ import {
   Send,
   Share2,
   Sparkles,
-  UserRound,
   Users,
 } from 'lucide-react';
 import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
+import { CompositionCanvas } from '../components/CompositionCanvas';
+import { FramePickField } from '../components/FramePickField';
 import { celebrate } from '../lib/celebrate';
 import { canShareFiles, canvasToBlob, requestSaveTarget, safeFilename, saveWithTarget, shareFile } from '../features/export/exporters';
 import { imageFileToDataUrl } from '../features/media/files';
 import { formatDateLong } from '../features/frames/engine';
+import { DEFAULT_FRAME_ID, FRAME_MAP, layoutForFrame } from '../features/frames/frames';
+import type { SongInfo } from '../features/frames/types';
 import { canShareLink, copyTextWithFallback, shareLink } from '../features/bareng/clipboard';
-import { BARENG_HEIGHT, BARENG_WIDTH, barengFileStamp, composeBareng } from '../features/bareng/compose';
+import { barengFileStamp, barengPairPhotos, composeBareng } from '../features/bareng/compose';
 import {
   BARENG_LINK_SOFT_LIMIT,
   BARENG_MESSAGE_MAX,
@@ -37,6 +40,7 @@ import {
   decodeBarengPayload,
   encodeBarengInvite,
   encodeBarengReply,
+  resolveBarengFrameId,
   type BarengInvite,
   type BarengReply,
 } from '../features/bareng/link';
@@ -44,6 +48,7 @@ import { PhotoPicker, type PhotoSource } from '../features/bareng/PhotoPicker';
 import '../styles/bareng.css';
 
 const IDEA_CHIPS = ['Ayo foto bareng dari jauh!', 'Kangen, jadi kita pose dulu.', 'Satu bingkai, dua kota.', 'Dari jauh tetap kompak.'];
+const PREVIEW_SONG: SongInfo = { title: 'Lo-fi Posea', artist: 'Posea Studio' };
 
 interface Note {
   tone: 'ok' | 'error' | 'info';
@@ -76,6 +81,7 @@ function cleanName(value: string): string {
 /* ------------------------------------------------------------------ */
 
 interface PostcardPreviewProps {
+  frameId?: string | null;
   hostName: string;
   hostPhoto: string | null;
   guestName: string;
@@ -85,44 +91,82 @@ interface PostcardPreviewProps {
   emptyQuote: string;
 }
 
-function PostcardPreview({ hostName, hostPhoto, guestName, guestPhoto, message, date, emptyQuote }: PostcardPreviewProps) {
+const PREVIEW_LAYERS: never[] = [];
+const EMPTY_PHOTOS: (string | null)[] = [];
+
+function PostcardPreview({
+  frameId,
+  hostName,
+  hostPhoto,
+  guestName,
+  guestPhoto,
+  message,
+  date,
+  emptyQuote,
+}: PostcardPreviewProps) {
   const when = date instanceof Date ? date : new Date(date);
+  const frame = FRAME_MAP[resolveBarengFrameId(frameId)];
+  const layout = layoutForFrame(frame);
+  const paletteId = frame.palettes.includes('putih') ? 'putih' : frame.palettes[0];
+  const [pairPhotos, setPairPhotos] = useState<(string | null)[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!hostPhoto) {
+      setPairPhotos(null);
+      return;
+    }
+    void barengPairPhotos(hostPhoto, guestPhoto, frame.id)
+      .then((photos) => {
+        if (!cancelled) setPairPhotos(photos);
+      })
+      .catch(() => {
+        if (!cancelled) setPairPhotos(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hostPhoto, guestPhoto, frame.id]);
+
+  const options = useMemo(
+    () => ({
+      layout,
+      frameId: frame.id,
+      paletteId,
+      title: frame.sampleTitle,
+      filterId: 'original',
+      song: PREVIEW_SONG,
+      photos: hostPhoto ? pairPhotos ?? EMPTY_PHOTOS : EMPTY_PHOTOS,
+      layers: PREVIEW_LAYERS,
+      customFrame: null,
+    }),
+    [layout, frame.id, frame.sampleTitle, paletteId, hostPhoto, pairPhotos],
+  );
+
   return (
     <div className="bareng-postcard" aria-hidden="true">
-      <div className="bareng-postcard-head">
-        <div className="bareng-postcard-title">
-          <strong>
-            Bareng<i>.</i>
-          </strong>
-          <span className="mono">POSEA · FOTO BARENG VIRTUAL · {formatDateLong(when).toUpperCase()}</span>
-        </div>
-        <span className="bareng-dots">
-          <i />
-          <i />
-        </span>
+      <div className="bareng-postcard-frame">
+        <CompositionCanvas options={options} width={600} label={`Pratinjau frame ${frame.name}`} />
       </div>
-      <span className="bareng-postcard-rule" />
-      <div className="bareng-postcard-tiles">
-        <div className="bareng-postcard-tile">{hostPhoto ? <img src={hostPhoto} alt="" /> : <UserRound />}</div>
-        <div className="bareng-postcard-tile">{guestPhoto ? <img src={guestPhoto} alt="" /> : <UserRound />}</div>
-      </div>
-      <div className="bareng-postcard-names">
-        <div>
-          <strong>{hostName || 'Nama kamu'}</strong>
-          <span>tuan rumah</span>
+      <div className="bareng-postcard-meta">
+        <div className="bareng-postcard-names">
+          <div>
+            <strong>{hostName || 'Nama kamu'}</strong>
+            <span>tuan rumah</span>
+          </div>
+          <div>
+            <strong>{guestName || 'Temanmu'}</strong>
+            <span>tamu</span>
+          </div>
         </div>
-        <div>
-          <strong>{guestName || 'Temanmu'}</strong>
-          <span>tamu</span>
+        {message ? (
+          <p className="bareng-postcard-quote">“{message}”</p>
+        ) : (
+          <p className="bareng-postcard-quote is-empty">{emptyQuote}</p>
+        )}
+        <div className="bareng-postcard-foot">
+          <Heart /> {frame.name} · {layout.slots.length} pose · {formatDateLong(when)}
         </div>
-      </div>
-      {message ? (
-        <p className="bareng-postcard-quote">“{message}”</p>
-      ) : (
-        <p className="bareng-postcard-quote is-empty">{emptyQuote}</p>
-      )}
-      <div className="bareng-postcard-foot">
-        <Heart /> Dibuat di perangkatmu · tanpa server
       </div>
     </div>
   );
@@ -139,6 +183,8 @@ interface InviteResult {
 }
 
 function HostFlow() {
+  const [frameId, setFrameId] = useState<string | null>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
@@ -209,8 +255,15 @@ function HostFlow() {
   const buildInvite = async (e: FormEvent) => {
     e.preventDefault();
     if (building || photoBusy) return;
+    const nextFrameId = frameId && FRAME_MAP[frameId] ? frameId : null;
     const nextName = cleanName(name);
     const nextMessage = message.replace(/\r\n/g, '\n').trim();
+    if (!nextFrameId) {
+      setFrameError('Pilih frame dulu sebelum membuat undangan.');
+      document.querySelector<HTMLButtonElement>('.frame-pick-empty')?.focus();
+      return;
+    }
+    setFrameError(null);
     if (!nextName) {
       setBuildError('Isi nama kamu dulu, ya.');
       document.getElementById('bareng-name')?.focus();
@@ -225,7 +278,12 @@ function HostFlow() {
     setBuilding(true);
     try {
       let chosen = photo;
-      let payload = encodeBarengInvite({ name: nextName, message: nextMessage, photo: chosen });
+      let payload = encodeBarengInvite({
+        name: nextName,
+        message: nextMessage,
+        photo: chosen,
+        frameId: nextFrameId,
+      });
       if (!payload) throw new Error('Foto belum siap dimasukkan ke tautan. Coba pilih ulang fotomu.');
       let url = buildBarengUrl(payload);
       let compacted = false;
@@ -234,7 +292,12 @@ function HostFlow() {
       if (url.length > BARENG_LINK_SOFT_LIMIT) {
         const harder = await compressHarder(source);
         if (harder) {
-          const retry = encodeBarengInvite({ name: nextName, message: nextMessage, photo: harder });
+          const retry = encodeBarengInvite({
+            name: nextName,
+            message: nextMessage,
+            photo: harder,
+            frameId: nextFrameId,
+          });
           if (retry) {
             const retryUrl = buildBarengUrl(retry);
             if (retryUrl.length < url.length) {
@@ -292,6 +355,7 @@ function HostFlow() {
   const shareEnabled = canShareLink();
   const trimmedName = cleanName(name);
   const trimmedMessage = message.trim();
+  const inviteFrame = FRAME_MAP[invite?.payload.frameId ?? resolveBarengFrameId(frameId)];
 
   return (
     <div className="bareng-grid">
@@ -301,8 +365,8 @@ function HostFlow() {
             <div className="bareng-card-head">
               <h2 id="bareng-link-title">Undangan siap dikirim</h2>
               <p>
-                Tautan di bawah sudah membawa foto, nama, dan pesanmu. Siapa pun yang membukanya bisa menambahkan fotonya
-                sendiri, lalu mengirim balasan untukmu.
+                Tautan di bawah sudah membawa foto, nama, pesan, dan frame {inviteFrame.name} pilihanmu. Siapa pun yang
+                membukanya bisa menambahkan fotonya sendiri, lalu mengirim balasan untukmu.
               </p>
             </div>
 
@@ -322,7 +386,7 @@ function HostFlow() {
                 aria-describedby="bareng-link-meta"
               />
               <p className="bareng-link-meta" id="bareng-link-meta">
-                Tautan berisi foto &amp; pesanmu · ±{formatCount(invite.url.length)} karakter
+                Tautan berisi foto, pesan &amp; frame {inviteFrame.name} · ±{formatCount(invite.url.length)} karakter
               </p>
             </div>
 
@@ -377,10 +441,29 @@ function HostFlow() {
           >
             <div className="bareng-card-head">
               <h2>Buat undanganmu</h2>
-              <p>Isi nama, satu pesan singkat, dan fotomu. Posea mengubahnya jadi satu tautan yang bisa dikirim ke mana saja.</p>
+              <p>
+                Pilih frame dulu, lalu isi nama, satu pesan singkat, dan fotomu. Posea mengubahnya jadi satu tautan yang
+                bisa dikirim ke mana saja.
+              </p>
             </div>
 
             <div className="bareng-fields">
+              <FramePickField
+                frameId={frameId}
+                onChange={(nextFrameId) => {
+                  setFrameId(nextFrameId);
+                  setFrameError(null);
+                  setBuildError(null);
+                }}
+                label="Frame kartu pos"
+                hint="Wajib dipilih dulu. Bingkai ini ikut ke tautan undangan dan dipakai temanmu saat membalas."
+                emptyTitle="Pilih frame dulu"
+                emptyHint="Kartu pos foto bareng mengikuti frame yang kamu pilih."
+                dialogTitle="Pilih frame untuk foto bareng"
+                dialogDescription="Frame ini tersimpan di tautan undangan. Temanmu memakai bingkai yang sama untuk menyusun kartu pos."
+                error={frameError}
+              />
+
               <div className="field">
                 <label className="field-label" htmlFor="bareng-name">
                   Nama kamu
@@ -462,13 +545,17 @@ function HostFlow() {
             </div>
 
             <div className="bareng-submit">
-              <button type="submit" className="btn btn-primary btn-lg" disabled={building || photoBusy || !trimmedName || !photo}>
+              <button
+                type="submit"
+                className="btn btn-primary btn-lg"
+                disabled={building || photoBusy || !frameId || !trimmedName || !photo}
+              >
                 {building ? <span className="spinner" aria-hidden="true" /> : <Link2 aria-hidden="true" />}
                 {building ? 'Menyusun tautan…' : 'Buat tautan undangan'}
               </button>
               <p className="field-hint">
-                Tombol aktif setelah nama dan foto terisi. Tautan disusun di peramban ini dan tidak dikirim ke mana pun
-                sampai kamu membagikannya.
+                Tombol aktif setelah frame, nama, dan foto terisi. Tautan disusun di peramban ini dan tidak dikirim ke
+                mana pun sampai kamu membagikannya.
               </p>
             </div>
           </form>
@@ -482,6 +569,7 @@ function HostFlow() {
             <p>Inilah yang pertama dilihat temanmu saat tautan dibuka.</p>
           </div>
           <PostcardPreview
+            frameId={frameId ?? DEFAULT_FRAME_ID}
             hostName={trimmedName}
             hostPhoto={photo}
             guestName=""
@@ -502,7 +590,8 @@ function HostFlow() {
                 1
               </span>
               <span>
-                <strong>Buat undangan.</strong> Foto dan pesanmu dikompres lalu dimasukkan ke dalam tautan.
+                <strong>Pilih frame, buat undangan.</strong> Frame pilihanmu ikut tersimpan bersama foto dan pesan di
+                dalam tautan.
               </span>
             </li>
             <li>
@@ -518,8 +607,8 @@ function HostFlow() {
                 3
               </span>
               <span>
-                <strong>Teman membalas.</strong> Ia menyusun foto bareng, mengunduh PNG, lalu mengirim tautan balasan
-                untukmu.
+                <strong>Teman membalas.</strong> Ia menyusun foto bareng dalam frame pilihanmu, mengunduh PNG, lalu
+                mengirim tautan balasan untukmu.
               </span>
             </li>
           </ol>
@@ -543,6 +632,7 @@ interface BarengResultData {
   guestName: string;
   guestPhoto: string;
   message: string;
+  frameId: string;
   date: Date;
 }
 
@@ -582,6 +672,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
     () => `${safeFilename(`posea-bareng-${barengFileStamp(data.date)}`, 'posea-bareng')}.png`,
     [data.date],
   );
+  const resultFrame = FRAME_MAP[resolveBarengFrameId(data.frameId)];
 
   // Draw the postcard once per result.
   useEffect(() => {
@@ -601,6 +692,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
           guestName: data.guestName,
           guestPhoto: data.guestPhoto,
           message: data.message,
+          frameId: data.frameId,
           date: data.date,
         });
         if (cancelled) return;
@@ -642,13 +734,13 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
     canvas.setAttribute('role', 'img');
     canvas.setAttribute(
       'aria-label',
-      `Kartu pos foto bareng ${data.guestName} dan ${data.hostName}, ${canvas.width} kali ${canvas.height} piksel`,
+      `Kartu pos foto bareng ${data.guestName} dan ${data.hostName} dalam frame ${resultFrame.name}, ${canvas.width} kali ${canvas.height} piksel`,
     );
     host.replaceChildren(canvas);
     return () => {
       if (canvas.parentElement === host) host.removeChild(canvas);
     };
-  }, [canvas, data.guestName, data.hostName]);
+  }, [canvas, data.guestName, data.hostName, resultFrame.name]);
 
   // Guest mode: prepare the reply link automatically as soon as the result exists.
   useEffect(() => {
@@ -674,6 +766,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
           hostName: data.hostName,
           hostPhoto,
           photo: guestPhoto,
+          frameId: data.frameId,
         });
         if (!payload) throw new Error('Data balasan tidak lengkap.');
         let url = buildBarengUrl(payload);
@@ -692,6 +785,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
               hostName: data.hostName,
               hostPhoto: smallHost,
               photo: smallGuest,
+              frameId: data.frameId,
             });
             if (retry) {
               const retryUrl = buildBarengUrl(retry);
@@ -848,7 +942,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
             </div>
           </div>
           <p className="bareng-stage-note">
-            <Heart aria-hidden="true" /> Kartu pos {BARENG_WIDTH}×{BARENG_HEIGHT} px ini dibuat di perangkatmu dan tidak
+            <Heart aria-hidden="true" /> Kartu pos dalam frame {resultFrame.name} ini dibuat di perangkatmu dan tidak
             pernah meninggalkan peramban.
           </p>
         </div>
@@ -865,8 +959,8 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
           <h2>{mode === 'reply' ? 'Foto bareng kalian sudah jadi.' : 'Foto bareng kalian siap.'}</h2>
           <p>
             {mode === 'reply'
-              ? `Balasan dari ${data.guestName} sudah tersusun di perangkat ini. Unduh PNG-nya atau bagikan langsung dari sini.`
-              : `Kartu pos dari ${data.hostName} dan ${data.guestName} sudah tersusun. Unduh PNG-nya, lalu kirim balasan ke ${data.hostName} supaya ia juga punya hasilnya.`}
+              ? `Balasan dari ${data.guestName} sudah tersusun dalam frame ${resultFrame.name} di perangkat ini. Unduh PNG-nya atau bagikan langsung dari sini.`
+              : `Kartu pos dari ${data.hostName} dan ${data.guestName} dalam frame ${resultFrame.name} sudah tersusun. Unduh PNG-nya, lalu kirim balasan ke ${data.hostName} supaya ia juga punya hasilnya.`}
           </p>
         </div>
 
@@ -895,7 +989,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
             </button>
           )}
           <span className="bareng-spec mono">
-            PNG · {canvas ? `${canvas.width}×${canvas.height}` : `${BARENG_WIDTH}×${BARENG_HEIGHT}`} px · {filename}
+            PNG · {canvas ? `${canvas.width}×${canvas.height} px` : 'ukuran mengikuti frame'} · {filename}
           </span>
         </div>
 
@@ -1084,6 +1178,7 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
       guestName: nextName,
       guestPhoto: photo,
       message: invite.message,
+      frameId: resolveBarengFrameId(invite.frameId),
       date: new Date(),
     });
     window.scrollTo(0, 0);
@@ -1094,6 +1189,8 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
   }
 
   const trimmedName = cleanName(name);
+  const inviteFrame = FRAME_MAP[resolveBarengFrameId(invite.frameId)];
+  const inviteLayout = layoutForFrame(inviteFrame);
 
   return (
     <div className="bareng-grid">
@@ -1107,6 +1204,9 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
               <h2 id="bareng-invite-title">{invite.name} mengajakmu foto bareng.</h2>
               {invite.message && <blockquote>{invite.message}</blockquote>}
               <span className="bareng-invite-date">Dikirim {formatDateLong(new Date(invite.ts))}</span>
+              <span className="bareng-invite-frame">
+                Frame {inviteFrame.name} · {inviteLayout.slots.length} pose
+              </span>
             </div>
           </div>
         </section>
@@ -1120,8 +1220,8 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
           <div className="bareng-card-head">
             <h2>Giliranmu berpose</h2>
             <p>
-              Tambahkan nama dan fotomu. Foto {invite.name} sudah ada di undangan ini, jadi kamu tidak perlu memilihnya
-              lagi.
+              Tambahkan nama dan fotomu. Foto {invite.name} dan frame {inviteFrame.name} sudah ada di undangan ini, jadi
+              kamu tidak perlu memilihnya lagi.
             </p>
           </div>
 
@@ -1180,7 +1280,7 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
               <Users aria-hidden="true" /> Susun foto bareng
             </button>
             <p className="field-hint">
-              Hasilnya kartu pos {BARENG_WIDTH}×{BARENG_HEIGHT} px yang bisa kamu unduh, bagikan, dan kirim balik ke{' '}
+              Hasilnya kartu pos dalam frame {inviteFrame.name} yang bisa kamu unduh, bagikan, dan kirim balik ke{' '}
               {invite.name}.
             </p>
           </div>
@@ -1194,6 +1294,7 @@ function GuestFlow({ invite, onOwn }: { invite: BarengInvite; onOwn: () => void 
             <p>Fotomu akan berdampingan dengan foto {invite.name}, lengkap dengan pesannya.</p>
           </div>
           <PostcardPreview
+            frameId={inviteFrame.id}
             hostName={invite.name}
             hostPhoto={invite.photo}
             guestName={trimmedName}
@@ -1223,6 +1324,7 @@ function HostReplyFlow({ reply, onOwn }: { reply: BarengReply; onOwn: () => void
       guestName: reply.from,
       guestPhoto: reply.photo,
       message: reply.message,
+      frameId: resolveBarengFrameId(reply.frameId),
       date: new Date(reply.ts || Date.now()),
     }),
     [reply],

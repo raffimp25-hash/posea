@@ -1,5 +1,5 @@
 ﻿/* ==========================================================================
-   Posea Â· App pages (studio, shoot, review, editor, result, apps, feedback, legal)
+   Posea · App pages (studio, shoot, review, editor, result, apps, feedback, legal)
    Reuses tokens.css vocabulary. Unlayered, mobile-last.
    ========================================================================== */
 
@@ -172,6 +172,27 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 24px;
+}
+.app-footer-credit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+.app-footer-credit strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.app-footer-credit a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  padding: 4px 0;
+}
+.app-footer-credit a:hover {
+  text-decoration-thickness: 2px;
 }
 .app-footer-local {
   display: inline-flex;

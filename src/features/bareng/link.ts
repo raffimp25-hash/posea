@@ -6,10 +6,17 @@
  * both photos plus both names so the host can open the finished keepsake.
  */
 
+import { DEFAULT_FRAME_ID, FRAME_MAP } from '../frames/frames';
+
 export const BARENG_VERSION = 1 as const;
 
 export const BARENG_NAME_MAX = 20;
 export const BARENG_MESSAGE_MAX = 120;
+
+/** Older links have no frameId and fall back to the default frame. */
+export function resolveBarengFrameId(raw: unknown): string {
+  return typeof raw === 'string' && FRAME_MAP[raw] ? raw : DEFAULT_FRAME_ID;
+}
 
 /** Soft ceiling for a generated link before we re-compress photos harder. */
 export const BARENG_LINK_SOFT_LIMIT = 120_000;
@@ -32,6 +39,8 @@ export interface BarengInvite {
   name: string;
   message: string;
   photo: string;
+  /** Frame chosen by the host before creating the invitation. */
+  frameId: string;
   ts: number;
 }
 
@@ -44,6 +53,7 @@ export interface BarengReply {
   hostName: string;
   hostPhoto: string;
   photo: string;
+  frameId: string;
   ts: number;
 }
 
@@ -131,6 +141,7 @@ function normalizePayload(raw: unknown): BarengPayload | null {
       name,
       message: clampMessage(data.message),
       photo,
+      frameId: resolveBarengFrameId(data.frameId),
       ts,
     };
   }
@@ -152,6 +163,7 @@ function normalizePayload(raw: unknown): BarengPayload | null {
       hostName,
       hostPhoto,
       photo: guestPhoto,
+      frameId: resolveBarengFrameId(data.frameId),
       ts,
     };
   }
@@ -171,13 +183,20 @@ export function decodeBarengPayload(token: string | null | undefined): BarengPay
   }
 }
 
-export function encodeBarengInvite(input: { name: string; message: string; photo: string; ts?: number }): BarengInvite | null {
+export function encodeBarengInvite(input: {
+  name: string;
+  message: string;
+  photo: string;
+  frameId?: string;
+  ts?: number;
+}): BarengInvite | null {
   return normalizePayload({
     v: 1,
     role: 'invite',
     name: input.name,
     message: input.message,
     photo: input.photo,
+    frameId: input.frameId,
     ts: input.ts ?? Date.now(),
   }) as BarengInvite | null;
 }
@@ -189,6 +208,7 @@ export function encodeBarengReply(input: {
   hostName: string;
   hostPhoto: string;
   photo: string;
+  frameId?: string;
   ts?: number;
 }): BarengReply | null {
   return normalizePayload({
@@ -200,6 +220,7 @@ export function encodeBarengReply(input: {
     hostName: input.hostName,
     hostPhoto: input.hostPhoto,
     photo: input.photo,
+    frameId: input.frameId,
     ts: input.ts ?? Date.now(),
   }) as BarengReply | null;
 }

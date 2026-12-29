@@ -1107,7 +1107,7 @@ export default function Blur() {
         </h1>
         <p>
           Angkat dua jari di depan kamera, fotomu langsung melembut. Turunkan tangan, gambarnya tajam lagi. Musik lo-fi
-          ikut menemani, dan semua diproses di perangkatmu.
+          orisinal Posea ikut menemani, dan semua diproses di perangkatmu.
         </p>
       </motion.header>
 
@@ -1392,7 +1392,7 @@ export default function Blur() {
           <section className="clay blur-music" aria-labelledby="blur-music-title">
             <div className="blur-music-top">
               <div className="blur-music-copy">
-                <span className="blur-music-state mono">Sedang diputar</span>
+                <span className="blur-music-state mono">{musicOn ? 'Sedang diputar' : 'Musik dijeda'}</span>
                 <h2 id="blur-music-title">{LO_FI_TITLE}</h2>
                 <p>{LO_FI_CREDIT}</p>
               </div>

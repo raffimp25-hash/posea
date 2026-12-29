@@ -475,7 +475,7 @@ function drawPortrait(
   const lineH = 18.5;
   const col1 = `Sore ini kamera Posea menangkap dua pose berturut-turut. ${poseSummary(tags)} Angkat dua jari di depan kamera, gambar langsung melembut; turunkan tangan, tajamnya kembali. Tidak ada unggahan dan tidak ada awan, semuanya diproses di perangkat yang sama.`;
   const col2 =
-    'Musik lo-fi berputar pelan di latar, ditemani hitungan tiga, dua, satu sebelum setiap jepretan. Hasilnya bukan foto yang sempurna, melainkan catatan kecil tentang sore yang dirayakan dengan cara yang menyenangkan.';
+    'Musik lo-fi orisinal Posea berputar pelan di latar, ditemani hitungan tiga, dua, satu sebelum setiap jepretan. Hasilnya bukan foto yang sempurna, melainkan catatan kecil tentang sore yang dirayakan dengan cara yang menyenangkan.';
   drawDropCapColumn(ctx, col1, M, bodyTop, colW, lineH, 9);
   const col2End = drawBodyColumn(ctx, col2, xs[1], bodyTop, colW, lineH, 6);
 

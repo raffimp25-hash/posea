@@ -64,7 +64,7 @@ const SONG_DEMO: SongInfo = { title: 'Senja di Jendela', artist: 'Posea Studio' 
 const BASE = import.meta.env.BASE_URL;
 
 const ANGKA = ['nol', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
-/** Indonesian number words for the counts shown in headings (0â€“99). */
+/** Indonesian number words for the counts shown in headings (0–99). */
 function terbilang(n: number): string {
   if (n < 12) return ANGKA[n] ?? String(n);
   if (n < 20) return `${ANGKA[n - 10]} belas`;
@@ -310,7 +310,7 @@ function Hero() {
           </motion.h1>
           <motion.p className="hero-lead" variants={fadeUp}>
             Pilih dari {FRAME_COUNT_WORDS} frame photostrip asli dengan jendela transparan, jepret berurutan, lalu simpan
-            PNG, lembar 4Ã—6, atau video MP4. Semua diproses langsung di perambanmu.
+            PNG, lembar 4×6, atau video MP4. Semua diproses langsung di perambanmu.
           </motion.p>
           <motion.div className="hero-actions" variants={fadeUp}>
             <Link to="/setup" className="btn btn-primary btn-lg">
@@ -493,17 +493,17 @@ function StepsSection() {
             </span>
             <div className="step-copy">
               <h3>Hias, lalu simpan sesuai kebutuhan.</h3>
-              <p>Tempel stiker dan teks, lalu unduh PNG resolusi tinggi, lembar cetak 4Ã—6, atau video MP4.</p>
+              <p>Tempel stiker dan teks, lalu unduh PNG resolusi tinggi, lembar cetak 4×6, atau video MP4.</p>
             </div>
             <div className="step-visual step-files clay-sm" aria-hidden="true">
               <span className="file-pill">
-                <Download /> PNG Â· 1600 px
+                <Download /> PNG · 1600 px
               </span>
               <span className="file-pill">
-                <Printer /> 4Ã—6 Â· 1200Ã—1800
+                <Printer /> 4×6 · 1200×1800
               </span>
               <span className="file-pill">
-                <Film /> MP4 Â· 30 fps
+                <Film /> MP4 · 30 fps
               </span>
             </div>
           </motion.li>
@@ -522,7 +522,7 @@ const LANDING_SHAPES: { id: LandingShapeFilter; label: string }[] = [
   { id: 'all', label: 'Semua bentuk' },
   { id: 'strip3', label: 'Strip 3' },
   { id: 'strip4', label: 'Strip 4' },
-  { id: 'grid4', label: 'Kotak 2Ã—2' },
+  { id: 'grid4', label: 'Kotak 2×2' },
   { id: 'grid6', label: 'Kotak 6' },
 ];
 
@@ -599,7 +599,7 @@ function GallerySection() {
               {FRAME_COUNT_WORDS_CAP} frame, <em>bukan templat biasa.</em>
             </h2>
             <p className="section-lead">
-              Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan â€” mulai dari krom Y2K, denim Korea,
+              Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan — mulai dari krom Y2K, denim Korea,
               kolase pop, sampai langit malam. Arahkan kursor untuk mengangkat frame, lalu klik untuk melihat pratinjau penuh.
             </p>
           </div>
@@ -709,7 +709,7 @@ function GallerySection() {
       <div className="wrap">
         <div className="frames-foot">
           <p>
-            Menampilkan {list.length} frame Â· Arahkan kursor untuk mengangkat, klik untuk pratinjau penuh. Punya PNG
+            Menampilkan {list.length} frame · Arahkan kursor untuk mengangkat, klik untuk pratinjau penuh. Punya PNG
             sendiri? Unggah di studio.
           </p>
           <Link to="/setup" className="link-quiet">
@@ -758,7 +758,7 @@ function GallerySection() {
               </div>
               <div className="frame-modal-body">
                 <p className="frame-modal-meta">
-                  {inspectedFrame.categoryLabel} Â· {formatFrameShape(inspectedFrame)} Â· {inspectedFrame.poses} pose
+                  {inspectedFrame.categoryLabel} · {formatFrameShape(inspectedFrame)} · {inspectedFrame.poses} pose
                 </p>
                 <h3 id="frame-modal-title">{inspectedFrame.name}</h3>
                 <p className="frame-modal-blurb">{inspectedFrame.blurb}</p>
@@ -842,7 +842,7 @@ function SheetPreview() {
         }}
         className="sheet-preview"
         role="img"
-        aria-label="Contoh lembar cetak 4Ã—6 berisi dua salinan foto dengan garis potong di tengah"
+        aria-label="Contoh lembar cetak 4×6 berisi dua salinan foto dengan garis potong di tengah"
       />
     </div>
   );
@@ -923,7 +923,7 @@ function FeatureBento() {
               Setelah dibuka sekali, seluruh aplikasi, font, dan frame tersimpan di perangkat. Pasang ke layar utama
               lewat menu peramban.
             </p>
-            <span className="bento-foot mono">PWA Â· bisa dipasang</span>
+            <span className="bento-foot mono">PWA · bisa dipasang</span>
           </motion.article>
 
           <motion.article
@@ -945,8 +945,8 @@ function FeatureBento() {
             whileHover={{ y: -3 }}
             transition={springSoft}
           >
-            <h3>Lembar 4Ã—6 siap potong.</h3>
-            <p>Dua salinan dalam satu lembar 1200Ã—1800 px, lengkap dengan garis potong di tengah.</p>
+            <h3>Lembar 4×6 siap potong.</h3>
+            <p>Dua salinan dalam satu lembar 1200×1800 px, lengkap dengan garis potong di tengah.</p>
             <SheetPreview />
           </motion.article>
 
@@ -962,7 +962,7 @@ function FeatureBento() {
               <img src={`${BASE}demo/portrait-4.jpg`} alt="" loading="lazy" className="clip-a" />
               <img src={`${BASE}demo/portrait-5.jpg`} alt="" loading="lazy" className="clip-b" />
               <img src={`${BASE}demo/portrait-6.jpg`} alt="" loading="lazy" className="clip-c" />
-              <span className="clip-badge mono">MP4 Â· 30 fps</span>
+              <span className="clip-badge mono">MP4 · 30 fps</span>
             </div>
           </motion.article>
 
@@ -1044,8 +1044,8 @@ function BilikSection() {
             <div className="bilik-ldr-copy">
               <h3>Bilik Foto LDR</h3>
               <p>
-                Satu bilik video berdua untuk kamu dan temanmu yang berjauhan. Ngobrol, minta pose, lalu jepret empat
-                pose bersamaan dan bawa pulang strip yang sama.
+                Pilih frame lebih dulu, lalu buat bilik video berdua untuk kamu dan temanmu yang berjauhan. Ngobrol,
+                minta pose, lalu jepret bersamaan sesuai jumlah slot frame dan bawa pulang hasil yang sama.
               </p>
               <ul className="bilik-points">
                 <li>
@@ -1055,7 +1055,7 @@ function BilikSection() {
                   <MessagesSquare aria-hidden="true" /> Obrolan teks dan ide pose
                 </li>
                 <li>
-                  <Mic aria-hidden="true" /> Hitung mundur serentak, hasil bisa diganti gaya
+                  <Mic aria-hidden="true" /> Hitung mundur serentak, hasil mengikuti frame pilihanmu
                 </li>
                 <li>
                   <Volume2 aria-hidden="true" /> Mikrofon, kamera, cermin, dan suara bisa diatur
@@ -1108,12 +1108,12 @@ function BilikSection() {
             <div className="bilik-copy">
               <h3>Foto Bareng Virtual</h3>
               <p>
-                Buat undangan berisi fotomu dan pesan singkat, lalu kirim tautannya. Temanmu memotret di perangkatnya
-                dan kalian langsung punya satu kartu foto bareng.
+                Pilih frame dulu, lalu buat undangan berisi fotomu dan pesan singkat. Temanmu memotret di perangkatnya
+                dan kalian langsung punya satu kartu foto bareng dalam frame yang sama.
               </p>
               <p className="bilik-note">
-                <LinkIcon aria-hidden="true" /> Tanpa server: foto terkompresi ikut di dalam tautan dan bisa dibalas
-                dengan tautan hasil.
+                <LinkIcon aria-hidden="true" /> Tanpa server: pilihan frame, foto terkompresi, dan pesan ikut di dalam
+                tautan, lalu bisa dibalas dengan tautan hasil.
               </p>
               <div className="bilik-actions">
                 <Link to="/bareng" className="btn btn-primary btn-lg">
@@ -1128,7 +1128,7 @@ function BilikSection() {
               </div>
               <div className="bareng-mock-link">
                 <LinkIcon aria-hidden="true" />
-                <span className="mono">#/bareng?u=â€¦</span>
+                <span className="mono">#/bareng?u=…</span>
               </div>
               <div className="bareng-mock-card bareng-mock-b">
                 <img src={`${BASE}demo/portrait-5.jpg`} alt="" loading="lazy" decoding="async" />
@@ -1147,7 +1147,7 @@ function BilikSection() {
               <h3>Foto Kita Blur</h3>
               <p>
                 Angkat dua jari di depan kamera dan gambar langsung melembut. Turunkan tangan, tajam lagi. Musik lo-fi
-                ikut menemani, lalu hasilnya dicetak jadi halaman koran kecil.
+                orisinal Posea ikut menemani, lalu hasilnya dicetak jadi halaman koran kecil.
               </p>
               <ul className="bilik-inline-points">
                 <li>
@@ -1166,7 +1166,7 @@ function BilikSection() {
                 </Link>
               </div>
               <p className="bilik-note">
-                Deteksi gestur memuat model sekali saat internet tersedia; tombol â€œTahan = blurâ€ tetap bisa dipakai
+                Deteksi gestur memuat model sekali saat internet tersedia; tombol “Tahan = blur” tetap bisa dipakai
                 kapan saja.
               </p>
             </div>
@@ -1204,15 +1204,15 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
   },
   {
     q: 'Bagaimana Bilik Foto LDR bekerja?',
-    a: 'Pembuat bilik membuka kamar dan membagikan kode enam huruf atau tautan. Dua perangkat terhubung langsung lewat WebRTC dengan bantuan server sinyal PeerJS; video, obrolan, dan foto tidak melewati server Posea. Karena butuh koneksi, bila offline Bilik LDR menampilkan pemberitahuan dan fitur lain tetap jalan.',
+    a: 'Pembuat bilik memilih frame lebih dulu — jumlah pose mengikuti slot frame itu, bisa tiga, empat, atau enam — lalu membuka kamar dan membagikan kode enam huruf atau tautan. Dua perangkat terhubung langsung lewat WebRTC dengan bantuan server sinyal PeerJS; video, obrolan, dan foto tidak melewati server Posea. Karena butuh koneksi, bila offline Bilik LDR menampilkan pemberitahuan dan fitur lain tetap jalan.',
   },
   {
     q: 'Apa itu Foto Bareng Virtual?',
-    a: 'Kamu mengunggah fotomu, menulis nama dan pesan, lalu Posea membuat tautan undangan berisi foto terkompresi di dalam tautannya. Temanmu membuka tautan itu, memilih fotonya, dan langsung mendapat kartu foto bareng untuk diunduh. Ia juga bisa mengirim tautan balasan agar kamu mendapat hasil yang sama.',
+    a: 'Kamu memilih frame, mengunggah fotomu, menulis nama dan pesan, lalu Posea membuat tautan undangan berisi foto terkompresi dan frame pilihanmu. Temanmu membuka tautan itu, memilih fotonya, dan langsung mendapat kartu foto bareng dalam frame yang sama untuk diunduh. Ia juga bisa mengirim tautan balasan agar kamu mendapat hasil yang sama.',
   },
   {
     q: 'Bagaimana cara bermain Foto Kita Blur?',
-    a: 'Nyalakan kamera, lalu angkat dua jari (gestur peace) di depan kamera untuk membuat gambar melembut; turunkan tangan untuk menajamkannya lagi. Kamu juga bisa menekan dan menahan tombol â€œTahan = blurâ€. Ambil dua jepretan untuk mendapat halaman koran kecil, atau rekam klip lima detik.',
+    a: 'Nyalakan kamera, lalu angkat dua jari (gestur peace) di depan kamera untuk membuat gambar melembut; turunkan tangan untuk menajamkannya lagi. Kamu juga bisa menekan dan menahan tombol “Tahan = blur”. Ambil dua jepretan untuk mendapat halaman koran kecil, atau rekam klip lima detik. Musik lo-fi yang menemani adalah loop orisinal Posea yang dibuat langsung di perangkatmu.',
   },
   {
     q: 'Bisakah memakai frame PNG sendiri?',
@@ -1220,7 +1220,7 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
   },
   {
     q: 'Apakah hasilnya siap dicetak?',
-    a: 'Siap. Lembar 4Ã—6 berukuran tepat 1200Ã—1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10Ã—15 cm tanpa skala tambahan. PNG utama berukuran 1600 piksel (1200 piksel untuk strip tinggi), dan video MP4 30 fps dibuat langsung di peramban.',
+    a: 'Siap. Lembar 4×6 berukuran tepat 1200×1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10×15 cm tanpa skala tambahan. PNG utama berukuran 1600 piksel (1200 piksel untuk strip tinggi), dan video MP4 30 fps dibuat langsung di peramban.',
   },
 ];
 
@@ -1296,17 +1296,17 @@ function FaqSection() {
 const INSTALL_STEPS: Record<'android' | 'ios' | 'desktop', string[]> = {
   android: [
     'Buka Posea di Chrome untuk Android.',
-    'Ketuk â€œPasang aplikasiâ€ di bawah, atau menu â‹® lalu â€œTambahkan ke layar utamaâ€.',
+    'Ketuk “Pasang aplikasi” di bawah, atau menu ⋮ lalu “Tambahkan ke layar utama”.',
     'Konfirmasi. Ikon Posea muncul di layar utama dan bisa dibuka tanpa sinyal.',
   ],
   ios: [
     'Buka Posea di Safari.',
-    'Ketuk tombol Bagikan, lalu pilih â€œTambahkan ke Layar Utamaâ€.',
-    'Ketuk â€œTambahâ€. Posea tampil seperti aplikasi biasa di layar utama.',
+    'Ketuk tombol Bagikan, lalu pilih “Tambahkan ke Layar Utama”.',
+    'Ketuk “Tambah”. Posea tampil seperti aplikasi biasa di layar utama.',
   ],
   desktop: [
     'Buka Posea di Chrome atau Edge.',
-    'Klik ikon pasang di bilah alamat, atau menu â‹® lalu â€œPasang Poseaâ€.',
+    'Klik ikon pasang di bilah alamat, atau menu ⋮ lalu “Pasang Posea”.',
     'Setujui. Posea terbuka di jendela sendiri dan tetap bekerja saat offline.',
   ],
 };
@@ -1595,10 +1595,16 @@ function SiteFooter() {
       </div>
       <div className="wrap footer-bottom">
         <p>
-          Â© {new Date().getFullYear()} {BRAND.name}. Dibuat untuk dijalankan di perangkatmu.
+          © {new Date().getFullYear()} {BRAND.name}. Dibuat untuk dijalankan di perangkatmu.
+        </p>
+        <p className="footer-credit footer-creator">
+          Dibuat oleh <strong>{BRAND.creator}</strong> ·{' '}
+          <a href={BRAND.creatorInstagramUrl} target="_blank" rel="noopener noreferrer">
+            Instagram @{BRAND.creatorInstagram}
+          </a>
         </p>
         <p className="footer-credit">
-          {BRAND.demoCredit} Â· Ikon: Lucide Â· Huruf: Fraunces, Plus Jakarta Sans, IBM Plex Mono
+          {BRAND.demoCredit} · Ikon: Lucide · Huruf: Fraunces, Plus Jakarta Sans, IBM Plex Mono
         </p>
       </div>
     </footer>

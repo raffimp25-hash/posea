@@ -33,10 +33,12 @@ import {
 } from 'lucide-react';
 import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
+import { FramePickField } from '../components/FramePickField';
 import { celebrate } from '../lib/celebrate';
 import { canShareFiles, canvasToBlob, requestSaveTarget, saveWithTarget, shareFile } from '../features/export/exporters';
 import { MONO } from '../features/frames/draw-utils';
-import { composeLdrResult, ldrResultFilename, LDR_RESULT_STYLES, type LdrResultStyle } from '../features/ldr/compose';
+import { FRAME_MAP, layoutForFrame } from '../features/frames/frames';
+import { composeLdrResult, ldrResultFilename } from '../features/ldr/compose';
 import { pickPosePrompt } from '../features/ldr/prompts';
 import {
   LDR_CHAT_LIMIT,
@@ -44,14 +46,15 @@ import {
   LDR_CODE_LENGTH,
   LDR_CONNECT_TIMEOUT_MS,
   LDR_COUNTDOWN,
+  LDR_DEFAULT_FRAME_ID,
   LDR_FLASH_MS,
   LDR_HOST_TIMEOUT_MS,
+  LDR_MAX_POSES,
   LDR_NAME_MAX,
   LDR_PHOTO_HEIGHT,
   LDR_PHOTO_WIDTH,
   LDR_POSE_BANNER_MS,
   LDR_POSE_GAP_MS,
-  LDR_POSES,
   LDR_REMOTE_WAIT_MS,
   LDR_START_BUFFER_MS,
   LDR_TEXT,
@@ -61,8 +64,10 @@ import {
   generateRoomCode,
   hostPeerIdFor,
   isValidRoomCode,
+  ldrPosesFor,
   normalizeRoomCode,
   parseLdrMessage,
+  resolveLdrFrameId,
   roomLinkFor,
   type LdrMessage,
   type LdrRole,
@@ -99,13 +104,12 @@ interface ShootState {
 interface ResultData {
   local: (string | null)[];
   remote: (string | null)[];
+  frameId: string;
   date: Date;
 }
 
-const STYLE_LABELS: Record<LdrResultStyle, string> = { poster: 'Poster', film: 'Film', kartu: 'Kartu' };
-
-function emptyPhotos(): (string | null)[] {
-  return Array.from({ length: LDR_POSES }, () => null);
+function emptyPhotos(count: number = LDR_MAX_POSES): (string | null)[] {
+  return Array.from({ length: count }, () => null);
 }
 
 function stopStream(stream: MediaStream | null | undefined): void {
@@ -174,6 +178,8 @@ export default function Ldr() {
   const [codeInput, setCodeInput] = useState(() => (invited ? inviteCode : ''));
   const [nameError, setNameError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [frameId, setFrameId] = useState<string | null>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [cameraState, setCameraState] = useState<'idle' | 'starting' | 'live' | 'error'>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -200,13 +206,13 @@ export default function Ldr() {
   const [partnerLeft, setPartnerLeft] = useState(false);
   const [netNotice, setNetNotice] = useState<string | null>(null);
   const [resultData, setResultData] = useState<ResultData | null>(null);
-  const [resultStyle, setResultStyle] = useState<LdrResultStyle>('poster');
   const [resultCanvas, setResultCanvas] = useState<HTMLCanvasElement | null>(null);
   const [resultBlob, setResultBlob] = useState<Blob | null>(null);
   const [shareSupported, setShareSupported] = useState(false);
   const [composing, setComposing] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNonce, setComposeNonce] = useState(0);
+  const [resultHostEl, setResultHostEl] = useState<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState<'png' | 'share' | null>(null);
   const [resultStatus, setResultStatus] = useState<{ tone: 'ok' | 'info' | 'error'; text: string } | null>(null);
 
@@ -221,10 +227,10 @@ export default function Ldr() {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const chatLogRef = useRef<HTMLDivElement | null>(null);
-  const resultHostRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef<Phase>('lobby');
   const roleRef = useRef<LdrRole | null>(null);
   const roomCodeRef = useRef<string | null>(null);
+  const frameIdRef = useRef<string | null>(null);
   const myNameRef = useRef('');
   const remoteNameRef = useRef<string | null>(null);
   const mirrorRef = useRef(true);
@@ -490,22 +496,22 @@ export default function Ldr() {
     }
   };
 
-  const remoteMissing = (): boolean =>
-    Array.from({ length: LDR_POSES }, (_, i) => remotePhotosRef.current[i] ?? null).some((x) => !x);
+  const remoteMissing = (total: number): boolean =>
+    Array.from({ length: total }, (_, i) => remotePhotosRef.current[i] ?? null).some((x) => !x);
 
-  const finishSession = async (id: number) => {
-    if (remoteMissing()) {
+  const finishSession = async (id: number, total: number) => {
+    if (remoteMissing(total)) {
       if (aliveRef.current) setSessionNote('Menunggu foto dari temanmu…');
       const deadline = Date.now() + LDR_REMOTE_WAIT_MS;
       while (Date.now() < deadline) {
         await wait(150);
         if (!aliveRef.current || sessionIdRef.current !== id) return;
-        if (!remoteMissing()) break;
+        if (!remoteMissing(total)) break;
       }
     }
     if (!aliveRef.current || sessionIdRef.current !== id) return;
-    const local = Array.from({ length: LDR_POSES }, (_, i) => localPhotosRef.current[i] ?? null);
-    const remote = Array.from({ length: LDR_POSES }, (_, i) => remotePhotosRef.current[i] ?? null);
+    const local = Array.from({ length: total }, (_, i) => localPhotosRef.current[i] ?? null);
+    const remote = Array.from({ length: total }, (_, i) => remotePhotosRef.current[i] ?? null);
     sessionRunningRef.current = false;
     sessionIdRef.current += 1;
     setShoot(null);
@@ -516,36 +522,36 @@ export default function Ldr() {
     setResultBlob(null);
     setShareSupported(false);
     setComposeError(null);
-    setResultData({ local, remote, date: new Date() });
+    setResultData({ local, remote, frameId: resolveLdrFrameId(frameIdRef.current), date: new Date() });
     updatePhase('result');
   };
 
-  const runSession = async (id: number) => {
-    for (let k = 0; k < LDR_POSES; k++) {
+  const runSession = async (id: number, total: number) => {
+    for (let k = 0; k < total; k++) {
       if (!aliveRef.current || sessionIdRef.current !== id) return;
-      setSessionNote(`Mengambil pose ${k + 1} dari ${LDR_POSES}…`);
+      setSessionNote(`Mengambil pose ${k + 1} dari ${total}…`);
       for (let c = LDR_COUNTDOWN; c >= 1; c--) {
         if (!aliveRef.current || sessionIdRef.current !== id) return;
-        setShoot({ index: k, count: c, phase: 'count', hint: lastPoseRef.current, total: LDR_POSES });
+        setShoot({ index: k, count: c, phase: 'count', hint: lastPoseRef.current, total });
         await wait(1000);
         if (!aliveRef.current || sessionIdRef.current !== id) return;
       }
       const data = captureLocalPhoto();
-      setShoot({ index: k, count: 0, phase: 'flash', hint: lastPoseRef.current, total: LDR_POSES });
+      setShoot({ index: k, count: 0, phase: 'flash', hint: lastPoseRef.current, total });
       if (data) {
         localPhotosRef.current = [...localPhotosRef.current];
         localPhotosRef.current[k] = data;
         setLocalPhotos([...localPhotosRef.current]);
         sendMessage({ t: 'photo', index: k, data });
       }
-      setSessionNote(`Pose ${k + 1} dari ${LDR_POSES} tersimpan.`);
+      setSessionNote(`Pose ${k + 1} dari ${total} tersimpan.`);
       await wait(LDR_FLASH_MS);
       if (!aliveRef.current || sessionIdRef.current !== id) return;
-      setShoot({ index: k, count: 0, phase: 'gap', hint: lastPoseRef.current, total: LDR_POSES });
+      setShoot({ index: k, count: 0, phase: 'gap', hint: lastPoseRef.current, total });
       await wait(LDR_POSE_GAP_MS - LDR_FLASH_MS);
       if (!aliveRef.current || sessionIdRef.current !== id) return;
     }
-    await finishSession(id);
+    await finishSession(id, total);
   };
 
   const startSession = (starterBy: string, mine: boolean) => {
@@ -554,10 +560,12 @@ export default function Ldr() {
     if (!conn || !conn.open) return;
     sessionRunningRef.current = true;
     const id = ++sessionIdRef.current;
-    localPhotosRef.current = emptyPhotos();
-    remotePhotosRef.current = emptyPhotos();
-    setLocalPhotos(emptyPhotos());
-    setRemotePhotos(emptyPhotos());
+    const activeFrameId = resolveLdrFrameId(frameIdRef.current);
+    const total = ldrPosesFor(activeFrameId);
+    localPhotosRef.current = emptyPhotos(total);
+    remotePhotosRef.current = emptyPhotos(total);
+    setLocalPhotos(emptyPhotos(total));
+    setRemotePhotos(emptyPhotos(total));
     setSessionRunning(true);
     setSessionNote('Bersiap…');
     setShoot(null);
@@ -566,11 +574,13 @@ export default function Ldr() {
     setNetNotice(null);
     setResultData(null);
     setResultStatus(null);
-    if (mine) sendMessage({ t: 'shoot', by: starterBy, poses: LDR_POSES, countdown: LDR_COUNTDOWN });
+    if (mine) {
+      sendMessage({ t: 'shoot', by: starterBy, frameId: activeFrameId, poses: total, countdown: LDR_COUNTDOWN });
+    }
     void (async () => {
       await wait(LDR_START_BUFFER_MS);
       if (!aliveRef.current || sessionIdRef.current !== id) return;
-      await runSession(id);
+      await runSession(id, total);
     })();
   };
 
@@ -643,6 +653,10 @@ export default function Ldr() {
     localStreamRef.current = null;
     if (ls) stopStream(ls);
     resetRoomState();
+    if (roleRef.current !== 'host') {
+      frameIdRef.current = null;
+      if (aliveRef.current) setFrameId(null);
+    }
     roleRef.current = null;
     setRoomCodeBoth(null);
     pendingRef.current = false;
@@ -653,6 +667,7 @@ export default function Ldr() {
       setLobbyError(null);
       setCodeError(null);
       setNameError(null);
+      setFrameError(null);
       setShoot(null);
       setSessionRunning(false);
       setSessionNote(null);
@@ -668,6 +683,10 @@ export default function Ldr() {
     closePeer();
     stopRemote();
     resetRoomState();
+    if (roleRef.current !== 'host') {
+      frameIdRef.current = null;
+      if (aliveRef.current) setFrameId(null);
+    }
     roleRef.current = null;
     setRoomCodeBoth(null);
     if (aliveRef.current) {
@@ -753,22 +772,27 @@ export default function Ldr() {
     handlePartnerLeft();
   };
 
-  const enterRoom = (partnerName: string) => {
+  const enterRoom = (partnerName: string, roomFrameId?: string | null) => {
     clearConnectTimer();
     remoteNameRef.current = partnerName;
     leftRef.current = false;
+    const activeFrameId = resolveLdrFrameId(roomFrameId ?? frameIdRef.current);
+    frameIdRef.current = activeFrameId;
+    const total = ldrPosesFor(activeFrameId);
     if (!aliveRef.current) return;
+    setFrameId(activeFrameId);
+    setFrameError(null);
     setRemoteName(partnerName);
     setPartnerLeft(false);
     setNetNotice(null);
     setCopyNotice(null);
     setLobbyError(null);
     if (phaseRef.current !== 'room') {
-      localPhotosRef.current = emptyPhotos();
-      remotePhotosRef.current = emptyPhotos();
+      localPhotosRef.current = emptyPhotos(total);
+      remotePhotosRef.current = emptyPhotos(total);
       lastPoseRef.current = null;
-      setLocalPhotos(emptyPhotos());
-      setRemotePhotos(emptyPhotos());
+      setLocalPhotos(emptyPhotos(total));
+      setRemotePhotos(emptyPhotos(total));
       setChat([]);
       setChatDraft('');
       setPoseBanner(null);
@@ -798,8 +822,16 @@ export default function Ldr() {
       }
       case 'hello': {
         if (phaseRef.current === 'room' || phaseRef.current === 'result') return;
-        if (roleRef.current === 'host') sendMessage({ t: 'hello', name: myNameRef.current || 'Teman' });
-        enterRoom(msg.name);
+        if (roleRef.current === 'host') {
+          const hostFrameId = resolveLdrFrameId(frameIdRef.current);
+          sendMessage({ t: 'hello', name: myNameRef.current || 'Teman', frameId: hostFrameId });
+          enterRoom(msg.name, hostFrameId);
+          return;
+        }
+        if (roleRef.current === 'guest') {
+          // The host chose the frame before opening the room; guests follow it.
+          enterRoom(msg.name, msg.frameId ? resolveLdrFrameId(msg.frameId) : LDR_DEFAULT_FRAME_ID);
+        }
         return;
       }
       case 'pose': {
@@ -838,7 +870,15 @@ export default function Ldr() {
     const sendHello = () => {
       if (helloSent) return;
       helloSent = true;
-      sendMessage({ t: 'hello', name: myNameRef.current || 'Teman' });
+      if (side === 'host') {
+        sendMessage({
+          t: 'hello',
+          name: myNameRef.current || 'Teman',
+          frameId: resolveLdrFrameId(frameIdRef.current),
+        });
+      } else {
+        sendMessage({ t: 'hello', name: myNameRef.current || 'Teman' });
+      }
     };
     conn.on('open', () => {
       if (connRef.current !== conn) return;
@@ -979,6 +1019,8 @@ export default function Ldr() {
     if (aliveRef.current) {
       setLobbyError(null);
       setCopyNotice(null);
+      setFrameError(null);
+      setCodeError(null);
     }
     openHostPeer(generateRoomCode(), false);
   };
@@ -1074,6 +1116,14 @@ export default function Ldr() {
     } else {
       setNameError(null);
     }
+    if (intent === 'host') {
+      if (!frameIdRef.current || !FRAME_MAP[frameIdRef.current]) {
+        setFrameError('Pilih frame dulu sebelum membuat bilik.');
+        bad = true;
+      } else {
+        setFrameError(null);
+      }
+    }
     const code = normalizeRoomCode(codeInput);
     if (intent === 'guest') {
       if (codeInput !== code) setCodeInput(code);
@@ -1088,8 +1138,9 @@ export default function Ldr() {
       }
     }
     if (bad) {
-      const focusId = !clean ? 'ldr-name' : intent === 'guest' ? 'ldr-code' : null;
-      if (focusId) document.getElementById(focusId)?.focus();
+      if (!clean) document.getElementById('ldr-name')?.focus();
+      else if (intent === 'host') document.querySelector<HTMLButtonElement>('.frame-pick-empty')?.focus();
+      else document.getElementById('ldr-code')?.focus();
       return;
     }
     setLobbyError(null);
@@ -1161,12 +1212,13 @@ export default function Ldr() {
     sessionIdRef.current += 1;
     sessionRunningRef.current = false;
     clearPoseTimer();
-    localPhotosRef.current = emptyPhotos();
-    remotePhotosRef.current = emptyPhotos();
+    const total = ldrPosesFor(frameIdRef.current);
+    localPhotosRef.current = emptyPhotos(total);
+    remotePhotosRef.current = emptyPhotos(total);
     lastPoseRef.current = null;
     if (aliveRef.current) {
-      setLocalPhotos(emptyPhotos());
-      setRemotePhotos(emptyPhotos());
+      setLocalPhotos(emptyPhotos(total));
+      setRemotePhotos(emptyPhotos(total));
       setSessionRunning(false);
       setShoot(null);
       setSessionNote(null);
@@ -1321,7 +1373,7 @@ export default function Ldr() {
           remotePhotos: resultData.remote,
           localName: myNameRef.current || 'Kamu',
           remoteName: remoteNameRef.current || remoteName || 'Teman',
-          style: resultStyle,
+          frameId: resultData.frameId,
           date: resultData.date,
         });
         if (cancelled) return;
@@ -1343,34 +1395,36 @@ export default function Ldr() {
       } catch (err) {
         if (cancelled) return;
         setComposing(false);
-        setComposeError(
-          err instanceof Error ? err.message : 'Hasil bilik gagal digambar. Coba lagi atau pilih gaya lain.',
-        );
+        setComposeError(err instanceof Error ? err.message : 'Hasil bilik gagal digambar. Coba lagi.');
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [phase, resultData, resultStyle, composeNonce, remoteName]);
+  }, [phase, resultData, composeNonce, remoteName]);
 
   useEffect(() => {
-    const host = resultHostRef.current;
+    // The canvas lives in its own empty host so React never owns its children.
+    // `resultHostEl` is state (callback ref) because the result section mounts
+    // after the exit animation; composing can finish before that host exists.
+    const host = resultHostEl;
     if (!host) return;
     if (!resultCanvas) {
       host.replaceChildren();
       return;
     }
+    const frameName = resultData ? FRAME_MAP[resolveLdrFrameId(resultData.frameId)].name : 'pilihanmu';
     resultCanvas.className = 'ldr-result-media';
     resultCanvas.setAttribute('role', 'img');
     resultCanvas.setAttribute(
       'aria-label',
-      `Hasil Bilik Foto LDR gaya ${STYLE_LABELS[resultStyle]} berukuran ${resultCanvas.width} kali ${resultCanvas.height} piksel`,
+      `Hasil Bilik Foto LDR dalam frame ${frameName} berukuran ${resultCanvas.width} kali ${resultCanvas.height} piksel`,
     );
     host.replaceChildren(resultCanvas);
     return () => {
       if (resultCanvas.parentElement === host) host.removeChild(resultCanvas);
     };
-  }, [resultCanvas, resultStyle, phase]);
+  }, [resultCanvas, resultData, resultHostEl]);
 
   /* ---------------------------------- derived --------------------------------- */
   const link = roomCode ? roomLinkFor(roomCode) : '';
@@ -1388,6 +1442,10 @@ export default function Ldr() {
             : 'Belum terhubung';
   const canShoot = phase === 'room' && !sessionRunning && !partnerLeft;
   const missingRemote = resultData ? resultData.remote.filter((x) => !x).length : 0;
+  const activeFrame = frameId ? FRAME_MAP[frameId] ?? null : null;
+  const poseCount = activeFrame ? layoutForFrame(activeFrame).slots.length : LDR_MAX_POSES;
+  const resultFrame = resultData ? FRAME_MAP[resolveLdrFrameId(resultData.frameId)] : activeFrame;
+  const resultPoseCount = resultData ? resultData.local.length : poseCount;
 
   /* ----------------------------------- render --------------------------------- */
   useEffect(() => {
@@ -1431,8 +1489,8 @@ export default function Ldr() {
             Bilik foto <em>LDR</em>
           </h1>
           <p className="ldr-lead">
-            Berdua di layar berbeda, satu bilik yang sama. Buat bilik, bagikan kode enam karakter, lalu jepret empat pose
-            bareng lewat panggilan video langsung dari peramban.
+            Berdua di layar berbeda, satu bilik yang sama. Pilih frame, buat bilik, bagikan kode enam karakter, lalu
+            jepret pose bareng lewat panggilan video langsung dari peramban.
           </p>
         </motion.header>
       )}
@@ -1501,6 +1559,24 @@ export default function Ldr() {
                 </p>
               )}
             </div>
+
+            {!invited && (
+              <FramePickField
+                frameId={frameId}
+                onChange={(nextFrameId) => {
+                  frameIdRef.current = nextFrameId;
+                  setFrameId(nextFrameId);
+                  setFrameError(null);
+                }}
+                label="Frame bilik"
+                hint="Untuk pembuat bilik. Jumlah pose mengikuti frame yang dipilih. Teman yang bergabung otomatis mengikuti frame ini."
+                emptyTitle="Pilih frame dulu"
+                emptyHint="Pembuat bilik memilih frame. Teman yang bergabung otomatis mengikuti frame ini."
+                dialogTitle="Pilih frame untuk bilik LDR"
+                dialogDescription="Setiap frame punya jumlah pose sendiri. Hitung mundur dan hasil akhir mengikuti frame ini."
+                error={frameError}
+              />
+            )}
 
             <div className="field">
               <label className="field-label" htmlFor="ldr-code">
@@ -1675,8 +1751,11 @@ export default function Ldr() {
               <li>
                 <span className="ldr-step-no mono">01</span>
                 <div>
-                  <h3>Buat bilik</h3>
-                  <p>Isi namamu lalu izinkan kamera dan mikrofon. Posea membuat kode enam karakter untuk bilikmu.</p>
+                  <h3>Pilih frame, buat bilik</h3>
+                  <p>
+                    Tentukan frame dulu, isi namamu, lalu izinkan kamera dan mikrofon. Posea membuat kode enam karakter
+                    untuk bilikmu.
+                  </p>
                 </div>
               </li>
               <li>
@@ -1689,8 +1768,11 @@ export default function Ldr() {
               <li>
                 <span className="ldr-step-no mono">03</span>
                 <div>
-                  <h3>Jepret empat pose bersama</h3>
-                  <p>Hitung mundur berjalan serentak di kedua layar. Setelah pose keempat, hasil tersusun dalam 1200×1800 px.</p>
+                  <h3>Jepret pose bareng sesuai frame</h3>
+                  <p>
+                    Jumlah pose mengikuti frame pilihanmu. Hitung mundur berjalan serentak di kedua layar, lalu hasil
+                    tersusun dalam frame yang sama.
+                  </p>
                 </div>
               </li>
             </ol>
@@ -1747,6 +1829,14 @@ export default function Ldr() {
                   <h2>Bagikan kode ini ke temanmu</h2>
                   <p className="ldr-wait-lead">Minta temanmu membuka tautan di bawah, atau mengetik kode ini di halaman Bilik LDR.</p>
                 </>
+              )}
+
+              {activeFrame && (
+                <p className="ldr-wait-frame">
+                  <span>Frame pilihanmu</span>
+                  <strong>{activeFrame.name}</strong>
+                  <span className="mono">{poseCount} pose</span>
+                </p>
               )}
 
               <div className="ldr-code-wrap">
@@ -1965,7 +2055,12 @@ export default function Ldr() {
 
               <p className="status-note ldr-session-note" role="status" aria-live="polite">
                 {sessionRunning ? <span className="spinner" aria-hidden="true" /> : <Info aria-hidden="true" />}
-                <span>{sessionNote ?? (lastPose ? `Pose terakhir: ${lastPose}` : 'Tekan "Sebutkan pose" untuk ide gaya, lalu mulai jepret empat pose bersama.')}</span>
+                <span>
+                  {sessionNote ??
+                    (lastPose
+                      ? `Pose terakhir: ${lastPose}`
+                      : `Tekan "Sebutkan pose" untuk ide gaya, lalu mulai jepret ${poseCount} pose bersama.`)}
+                </span>
               </p>
             </div>
 
@@ -1973,7 +2068,10 @@ export default function Ldr() {
               <div className="ldr-panel clay-sm">
                 <div className="ldr-panel-head">
                   <h2>Pose &amp; jepret</h2>
-                  <p>Hitung mundur dan lampu kilat berjalan bersamaan di kedua perangkat.</p>
+                  <p>
+                    {activeFrame ? `Frame ${activeFrame.name} · ${poseCount} pose. ` : ''}
+                    Hitung mundur dan lampu kilat berjalan bersamaan di kedua perangkat.
+                  </p>
                 </div>
                 <div className="ldr-pose-actions">
                   <button type="button" className="btn btn-secondary" onClick={sendPose} disabled={!canChat}>
@@ -1982,7 +2080,7 @@ export default function Ldr() {
                   </button>
                   <button type="button" className="btn btn-primary" onClick={startShootSession} disabled={!canShoot}>
                     <Camera aria-hidden="true" />
-                    {sessionRunning ? 'Sesi berjalan…' : `Mulai jepret ${LDR_POSES} pose`}
+                    {sessionRunning ? 'Sesi berjalan…' : `Mulai jepret ${poseCount} pose`}
                   </button>
                 </div>
 
@@ -2097,7 +2195,8 @@ export default function Ldr() {
 
           <div className="ldr-result-grid">
             <div className="ldr-result-stage clay">
-              <div className="ldr-result-host" ref={resultHostRef}>
+              <div className="ldr-result-host">
+                <div className="ldr-result-canvas" ref={setResultHostEl} />
                 {composing && (
                   <div className="ldr-result-loading" role="status">
                     <span className="spinner" aria-hidden="true" />
@@ -2125,31 +2224,19 @@ export default function Ldr() {
               <div className="ldr-result-card clay-sm">
                 <h2>Hasil bilik</h2>
                 <p className="ldr-result-lead">
-                  Pose {myName || 'Kamu'} dan {displayName} disusun jadi satu lembar 1200×1800 px. Pilih gaya yang paling
-                  cocok sebelum menyimpan.
+                  Pose {myName || 'Kamu'} dan {displayName} disusun dalam frame {resultFrame?.name ?? 'pilihanmu'} jadi
+                  satu lembar{' '}
+                  {resultCanvas ? `${resultCanvas.width}×${resultCanvas.height} px` : 'gambar siap simpan'}. Unduh atau
+                  bagikan sebelum menutup bilik.
                 </p>
 
-                <div className="ldr-style-group">
-                  <span className="field-label" id="ldr-style-label">
-                    Gaya hasil
-                  </span>
-                  <div className="segmented ldr-styles" role="group" aria-labelledby="ldr-style-label">
-                    {LDR_RESULT_STYLES.map((style) => (
-                      <button
-                        key={style.id}
-                        type="button"
-                        aria-pressed={resultStyle === style.id}
-                        onClick={() => {
-                          setResultStyle(style.id);
-                          setResultStatus(null);
-                        }}
-                        disabled={composing && resultStyle !== style.id}
-                      >
-                        {style.label}
-                      </button>
-                    ))}
+                {resultFrame && (
+                  <div className="ldr-result-frame">
+                    <span className="field-label">Frame</span>
+                    <strong>{resultFrame.name}</strong>
+                    <span className="mono">{resultPoseCount} pose</span>
                   </div>
-                </div>
+                )}
 
                 <div className="ldr-result-pair" aria-label="Ringkasan pose">
                   {(['local', 'remote'] as const).map((who) => {

@@ -1,5 +1,5 @@
 ﻿/* ==========================================================================
-   Landing page Â· Posea
+   Landing page · Posea
    ========================================================================== */
 
 .logo {
@@ -1441,6 +1441,23 @@
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 13.5px;
+}
+.footer-bottom p {
+  margin: 0;
+}
+.footer-creator strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.footer-creator a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.footer-creator a:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* ==========================================================================

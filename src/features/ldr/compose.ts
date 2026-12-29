@@ -1,98 +1,21 @@
-import { ensureFonts, formatDateLong } from '../frames/engine';
-import { fitSize, fitText, roundRectPath, setFont, spacedText } from '../frames/draw-utils';
-
-export type LdrResultStyle = 'poster' | 'film' | 'kartu';
+import { ensureFonts, renderComposition } from '../frames/engine';
+import { FRAME_MAP, layoutForFrame } from '../frames/frames';
+import type { SongInfo } from '../frames/types';
+import { resolveLdrFrameId } from './signaling';
 
 export interface LdrResultOptions {
   localPhotos: (string | null)[];
   remotePhotos: (string | null)[];
   localName: string;
   remoteName: string;
-  style: LdrResultStyle;
+  /** Frame chosen by the host before opening the room. */
+  frameId: string | null;
   date?: Date;
 }
 
 export const LDR_RESULT_WIDTH = 1200;
-export const LDR_RESULT_HEIGHT = 1800;
 
-export const LDR_RESULT_STYLES: ReadonlyArray<{ id: LdrResultStyle; label: string }> = [
-  { id: 'poster', label: 'Poster' },
-  { id: 'film', label: 'Film' },
-  { id: 'kartu', label: 'Kartu' },
-];
-
-const POSES = 4;
-const PHOTO_W = 440;
-const PHOTO_H = 330;
-const GAP_X = 24;
-const GRID_W = PHOTO_W * 2 + GAP_X;
-const GRID_X = (LDR_RESULT_WIDTH - GRID_W) / 2;
-const GRID_R = GRID_X + GRID_W;
-const ROW_TOP = 208;
-const ROW_STEP = 384;
-const TOP_META_Y = 64;
-const TITLE_BASE_Y = 136;
-const NAMES_BASE_Y = 184;
-const FOOTER_LINE_Y = 1742;
-const FOOTER_TEXT_Y = 1772;
-const MISSING_LABEL = 'Pose belum masuk';
-const FOOTER_LABEL = 'POSEA · DIPROSES DI PERANGKATMU · TANPA SERVER';
-
-interface LdrPalette {
-  bg: string;
-  ink: string;
-  muted: string;
-  accent: string;
-  soft: string;
-  line: string;
-  placeholderBg: string;
-  placeholderInk: string;
-  radius: number;
-  frameStroke: string | null;
-  footerText: string;
-}
-
-const PALETTES: Record<LdrResultStyle, LdrPalette> = {
-  poster: {
-    bg: '#F4F1EA',
-    ink: '#1F2429',
-    muted: '#5F6771',
-    accent: '#96605B',
-    soft: '#E6D5D5',
-    line: 'rgba(31, 36, 41, 0.16)',
-    placeholderBg: '#E9E3D8',
-    placeholderInk: '#7C7468',
-    radius: 10,
-    frameStroke: 'rgba(31, 36, 41, 0.14)',
-    footerText: '#5F6771',
-  },
-  film: {
-    bg: '#1E2125',
-    ink: '#F3F0E9',
-    muted: '#A9A7A0',
-    accent: '#D4C3A3',
-    soft: 'rgba(212, 195, 163, 0.16)',
-    line: 'rgba(243, 240, 233, 0.18)',
-    placeholderBg: '#2A2E33',
-    placeholderInk: '#B5B2AA',
-    radius: 8,
-    frameStroke: 'rgba(212, 195, 163, 0.52)',
-    footerText: '#A9A7A0',
-  },
-  kartu: {
-    bg: '#DCE4DB',
-    ink: '#222C26',
-    muted: '#4B5A50',
-    accent: '#222C26',
-    soft: '#C7D4C6',
-    line: 'rgba(34, 44, 38, 0.18)',
-    placeholderBg: '#CFDCCD',
-    placeholderInk: '#44534A',
-    radius: 26,
-    frameStroke: 'rgba(34, 44, 38, 0.12)',
-    footerText: '#3F4E45',
-  },
-};
+const RESULT_SONG: SongInfo = { title: 'Lo-fi Posea', artist: 'Posea Studio' };
 
 /** Suggested download name, mirroring Result page conventions: posea-bilik-ldr-YYYYMMDD.png */
 export function ldrResultFilename(date: Date = new Date()): string {
@@ -113,155 +36,20 @@ function loadPhoto(src: string | null | undefined): Promise<HTMLImageElement | n
   });
 }
 
-function cleanName(raw: string, fallback: string): string {
-  const value = raw.replace(/\s+/g, ' ').trim();
-  return value || fallback;
-}
-
-function drawHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(size / 100, size / 100);
-  ctx.beginPath();
-  ctx.moveTo(0, 34);
-  ctx.bezierCurveTo(-58, -6, -42, -52, 0, -24);
-  ctx.bezierCurveTo(42, -52, 58, -6, 0, 34);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawSprockets(ctx: CanvasRenderingContext2D, color: string): void {
-  ctx.save();
-  ctx.fillStyle = color;
-  const holeW = 30;
-  const holeH = 20;
-  const step = 54;
-  for (const x of [58, LDR_RESULT_WIDTH - 58 - holeW]) {
-    for (let y = 44; y + holeH <= LDR_RESULT_HEIGHT - 44; y += step) {
-      roundRectPath(ctx, x, y, holeW, holeH, 6);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function drawHeader(
+function drawCover(
   ctx: CanvasRenderingContext2D,
-  style: LdrResultStyle,
-  p: LdrPalette,
-  localName: string,
-  remoteName: string,
-  date: Date,
-): void {
-  const left = GRID_X;
-  const right = GRID_R;
-
-  if (style === 'poster') {
-    ctx.fillStyle = p.soft;
-    ctx.fillRect(0, 0, LDR_RESULT_WIDTH, 12);
-  }
-  if (style === 'kartu') {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(34, 44, 38, 0.13)';
-    ctx.lineWidth = 3;
-    roundRectPath(ctx, 26, 26, LDR_RESULT_WIDTH - 52, LDR_RESULT_HEIGHT - 52, 46);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  ctx.textBaseline = 'alphabetic';
-  setFont(ctx, 15, 600, 'mono');
-  ctx.fillStyle = style === 'film' ? p.accent : p.muted;
-  spacedText(ctx, 'POSEA · BILIK FOTO LDR', left, TOP_META_Y, 2.2, 'left');
-
-  setFont(ctx, 15, 500, 'mono');
-  ctx.fillStyle = p.muted;
-  spacedText(ctx, formatDateLong(date).toUpperCase(), right, TOP_META_Y, 2.2, 'right');
-
-  const titleSize = 82;
-  setFont(ctx, titleSize, 600, 'serif');
-  ctx.fillStyle = p.ink;
-  ctx.textAlign = 'left';
-  const lead = 'Bilik Foto ';
-  ctx.fillText(lead, left, TITLE_BASE_Y);
-  const leadW = ctx.measureText(lead).width;
-  setFont(ctx, titleSize, 500, 'serif', true);
-  ctx.fillStyle = style === 'kartu' ? p.ink : p.accent;
-  ctx.fillText('LDR', left + leadW, TITLE_BASE_Y);
-  const ldrW = ctx.measureText('LDR').width;
-
-  if (style === 'kartu') drawHeart(ctx, left + leadW + ldrW + 32, TITLE_BASE_Y - 28, 30, '#C58C86');
-
-  const names = `${localName} & ${remoteName}`;
-  const namesSize = fitSize(ctx, names, GRID_W - 24, 31, 500, 'serif', true, 18);
-  setFont(ctx, namesSize, 500, 'serif', true);
-  ctx.globalAlpha = style === 'poster' ? 0.82 : 0.94;
-  ctx.fillStyle = p.ink;
-  ctx.fillText(names, left, NAMES_BASE_Y);
-  ctx.globalAlpha = 1;
-}
-
-function drawPlaceholder(
-  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
   x: number,
   y: number,
   w: number,
   h: number,
-  p: LdrPalette,
+  focusY = 0.36,
 ): void {
-  ctx.save();
-  ctx.fillStyle = p.placeholderBg;
-  roundRectPath(ctx, x, y, w, h, p.radius);
-  ctx.fill();
-
-  ctx.strokeStyle = p.placeholderInk;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([12, 10]);
-  roundRectPath(ctx, x + 7, y + 7, w - 14, h - 14, Math.max(2, p.radius - 5));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
-
-  const cx = x + w / 2;
-  const cy = y + h / 2;
-  ctx.strokeStyle = p.placeholderInk;
-  ctx.lineWidth = 3;
-  roundRectPath(ctx, cx - 30, cy - 46, 60, 44, 9);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy - 24, 10, 0, Math.PI * 2);
-  ctx.stroke();
-
-  setFont(ctx, 19, 600, 'mono');
-  ctx.fillStyle = p.placeholderInk;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(MISSING_LABEL, cx, cy + 34);
-  ctx.restore();
-}
-
-function drawPhotoCell(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement | null,
-  x: number,
-  y: number,
-  style: LdrResultStyle,
-  p: LdrPalette,
-): void {
-  if (!img) {
-    drawPlaceholder(ctx, x, y, PHOTO_W, PHOTO_H, p);
-    return;
-  }
-  ctx.save();
-  roundRectPath(ctx, x, y, PHOTO_W, PHOTO_H, p.radius);
-  ctx.clip();
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
   const ir = iw / ih;
-  const br = PHOTO_W / PHOTO_H;
+  const br = w / h;
   let sw: number;
   let sh: number;
   let sx: number;
@@ -275,86 +63,111 @@ function drawPhotoCell(
     sw = iw;
     sh = iw / br;
     sx = 0;
-    sy = Math.max(0, (ih - sh) * 0.36);
+    sy = Math.max(0, (ih - sh) * focusY);
   }
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, PHOTO_W, PHOTO_H);
-  ctx.restore();
-
-  if (p.frameStroke) {
-    ctx.save();
-    ctx.strokeStyle = p.frameStroke;
-    ctx.lineWidth = style === 'film' ? 2.5 : 2;
-    roundRectPath(ctx, x + 1, y + 1, PHOTO_W - 2, PHOTO_H - 2, Math.max(0, p.radius - 1));
-    ctx.stroke();
-    ctx.restore();
-  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D, p: LdrPalette): void {
+function drawMissingHalf(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
   ctx.save();
-  ctx.strokeStyle = p.line;
-  ctx.lineWidth = 1.5;
+  ctx.fillStyle = '#E9E3D8';
+  ctx.fillRect(x, y, w, h);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const size = Math.max(18, Math.min(w, h) * 0.16);
+  ctx.strokeStyle = 'rgba(95, 103, 113, 0.55)';
+  ctx.lineWidth = Math.max(2, size * 0.09);
+  ctx.lineJoin = 'round';
+  ctx.strokeRect(cx - size, cy - size * 0.72, size * 2, size * 1.44);
   ctx.beginPath();
-  ctx.moveTo(GRID_X, FOOTER_LINE_Y);
-  ctx.lineTo(GRID_R, FOOTER_LINE_Y);
+  ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
   ctx.stroke();
-
-  setFont(ctx, 15, 600, 'mono');
-  ctx.fillStyle = p.footerText;
-  ctx.textBaseline = 'alphabetic';
-  spacedText(ctx, FOOTER_LABEL, LDR_RESULT_WIDTH / 2, FOOTER_TEXT_Y, 2.4, 'center');
   ctx.restore();
 }
 
 /**
- * Composes the shared 1200×1800 keepsake for both people in a room:
- * four rows, local (Kamu) on the left and the partner on the right.
+ * Builds one slot's "diptych": both people in the same pose side by side when
+ * the slot is wide, or stacked when it is tall. The composite matches the
+ * slot's aspect ratio so the engine crops nothing when placing it.
+ */
+async function makePairTile(
+  localSrc: string | null | undefined,
+  remoteSrc: string | null | undefined,
+  slotW: number,
+  slotH: number,
+): Promise<string | null> {
+  const [localImg, remoteImg] = await Promise.all([loadPhoto(localSrc), loadPhoto(remoteSrc)]);
+  if (!localImg && !remoteImg) return null;
+
+  const aspect = slotW / slotH;
+  let w = Math.max(96, Math.min(1600, Math.round(slotW * 2.4)));
+  let h = Math.max(96, Math.round(w / aspect));
+  if (h > 1600) {
+    h = 1600;
+    w = Math.max(96, Math.round(h * aspect));
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#F7F4EE';
+  ctx.fillRect(0, 0, w, h);
+
+  const sideBySide = aspect >= 1;
+  const gap = Math.max(3, Math.round((sideBySide ? w : h) * 0.012));
+
+  if (sideBySide) {
+    const halfW = Math.floor((w - gap) / 2);
+    const rightW = w - gap - halfW;
+    if (localImg) drawCover(ctx, localImg, 0, 0, halfW, h);
+    else drawMissingHalf(ctx, 0, 0, halfW, h);
+    if (remoteImg) drawCover(ctx, remoteImg, halfW + gap, 0, rightW, h);
+    else drawMissingHalf(ctx, halfW + gap, 0, rightW, h);
+  } else {
+    const halfH = Math.floor((h - gap) / 2);
+    const bottomH = h - gap - halfH;
+    if (localImg) drawCover(ctx, localImg, 0, 0, w, halfH, 0.3);
+    else drawMissingHalf(ctx, 0, 0, w, halfH);
+    if (remoteImg) drawCover(ctx, remoteImg, 0, halfH + gap, w, bottomH, 0.3);
+    else drawMissingHalf(ctx, 0, halfH + gap, w, bottomH);
+  }
+
+  try {
+    return canvas.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Composes the shared keepsake in the host's chosen frame. Every slot of the
+ * frame holds that pose's diptych (Kamu + Teman), then the frame overlay and
+ * finishing layers are applied by the shared frame renderer at 1200 px wide.
  */
 export async function composeLdrResult(opts: LdrResultOptions): Promise<HTMLCanvasElement> {
   await ensureFonts();
-  const style: LdrResultStyle = opts.style === 'film' || opts.style === 'kartu' ? opts.style : 'poster';
-  const p = PALETTES[style];
-  const date = opts.date ?? new Date();
-  const localName = cleanName(opts.localName, 'Kamu');
-  const remoteName = cleanName(opts.remoteName, 'Teman');
+  const frame = FRAME_MAP[resolveLdrFrameId(opts.frameId)];
+  const layout = layoutForFrame(frame);
+  const slotCount = layout.slots.length;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = LDR_RESULT_WIDTH;
-  canvas.height = LDR_RESULT_HEIGHT;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
-
-  const localImgs = await Promise.all(
-    Array.from({ length: POSES }, (_, i) => loadPhoto(opts.localPhotos[i])),
-  );
-  const remoteImgs = await Promise.all(
-    Array.from({ length: POSES }, (_, i) => loadPhoto(opts.remotePhotos[i])),
+  const pairPhotos = await Promise.all(
+    layout.slots.map((slot, i) => makePairTile(opts.localPhotos[i], opts.remotePhotos[i], slot.w, slot.h)),
   );
 
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0, 0, LDR_RESULT_WIDTH, LDR_RESULT_HEIGHT);
-
-  if (style === 'film') drawSprockets(ctx, 'rgba(243, 240, 233, 0.14)');
-  drawHeader(ctx, style, p, localName, remoteName, date);
-
-  for (let k = 0; k < POSES; k++) {
-    const y = ROW_TOP + k * ROW_STEP;
-    drawPhotoCell(ctx, localImgs[k], GRID_X, y, style, p);
-    drawPhotoCell(ctx, remoteImgs[k], GRID_X + PHOTO_W + GAP_X, y, style, p);
-
-    const capY = y + PHOTO_H + 30;
-    ctx.textBaseline = 'alphabetic';
-    setFont(ctx, 17, 600, 'mono');
-    ctx.fillStyle = style === 'kartu' ? p.ink : p.accent;
-    ctx.textAlign = 'left';
-    ctx.fillText(`Pose ${k + 1}`, GRID_X + 2, capY);
-    fitText(ctx, `Kamu · ${remoteName}`, GRID_R - 2, capY, 380, 15, 500, 'mono', {
-      color: p.muted,
-      align: 'right',
-      min: 11,
-    });
-  }
-
-  drawFooter(ctx, p);
-  return canvas;
+  return renderComposition({
+    layout,
+    frameId: frame.id,
+    paletteId: frame.palettes.includes('putih') ? 'putih' : frame.palettes[0],
+    title: frame.sampleTitle,
+    filterId: 'original',
+    song: RESULT_SONG,
+    photos: Array.from({ length: slotCount }, (_, i) => pairPhotos[i] ?? null),
+    layers: [],
+    customFrame: null,
+    width: LDR_RESULT_WIDTH,
+    date: opts.date ?? new Date(),
+  });
 }

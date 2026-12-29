@@ -3,6 +3,9 @@
  * Nothing in this file touches PeerJS directly; the page owns connections.
  */
 
+import { DEFAULT_FRAME_ID, FRAME_MAP, layoutForFrame } from '../frames/frames';
+import type { FrameDef, LayoutDef } from '../frames/types';
+
 export const LDR_PEER_PREFIX = 'posea-ldr-';
 /** 32 unambiguous characters (no I, O, 0, 1) so random bytes map uniformly. */
 export const LDR_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -10,7 +13,9 @@ export const LDR_CODE_LENGTH = 6;
 export const LDR_NAME_MAX = 16;
 export const LDR_CHAT_MAX = 120;
 
-export const LDR_POSES = 4;
+/** Frames expose 3, 4, or 6 photo slots; the chosen frame decides the pose count. */
+export const LDR_MAX_POSES = 6;
+export const LDR_DEFAULT_FRAME_ID = DEFAULT_FRAME_ID;
 export const LDR_COUNTDOWN = 3;
 export const LDR_START_BUFFER_MS = 700;
 export const LDR_POSE_GAP_MS = 1600;
@@ -27,10 +32,10 @@ export const LDR_PHOTO_HEIGHT = 480;
 export type LdrRole = 'host' | 'guest';
 
 export type LdrMessage =
-  | { t: 'hello'; name: string }
+  | { t: 'hello'; name: string; frameId?: string }
   | { t: 'pose'; text: string; by: string }
   | { t: 'chat'; text: string; ts: number }
-  | { t: 'shoot'; by: string; poses: number; countdown: number }
+  | { t: 'shoot'; by: string; frameId: string; poses: number; countdown: number }
   | { t: 'photo'; index: number; data: string }
   | { t: 'full' };
 
@@ -42,7 +47,8 @@ export const LDR_TEXT = {
   timeout: 'Koneksi ke bilik terlalu lama. Pastikan kedua perangkat terhubung ke internet, lalu coba lagi.',
   generic: 'Bilik gagal dihubungkan. Periksa koneksimu lalu coba lagi.',
   hostIdTaken: 'Kode bilik terus bentrok. Coba lagi untuk membuat kode baru.',
-  callFailed: 'Koneksi ke bilik terputus sebelum tersambung. Pastikan pembuat bilik masih membuka halamannya, lalu coba lagi.',
+  callFailed:
+    'Koneksi ke bilik terputus sebelum tersambung. Pastikan pembuat bilik masih membuka halamannya, lalu coba lagi.',
   left: 'Temanmu keluar dari bilik.',
   onlineNeeded: 'Bilik live butuh internet. Kamu masih bisa memakai bilik biasa yang berjalan di perangkat ini.',
   roomOffline:
@@ -51,6 +57,24 @@ export const LDR_TEXT = {
 } as const;
 
 export type LdrTextKey = keyof typeof LDR_TEXT;
+
+/** Falls back to the default frame when a peer sends an unknown frame id. */
+export function resolveLdrFrameId(raw: unknown): string {
+  return typeof raw === 'string' && FRAME_MAP[raw] ? raw : LDR_DEFAULT_FRAME_ID;
+}
+
+export function ldrFrameFor(raw: unknown): FrameDef {
+  return FRAME_MAP[resolveLdrFrameId(raw)];
+}
+
+export function ldrLayoutFor(raw: unknown): LayoutDef {
+  return layoutForFrame(ldrFrameFor(raw));
+}
+
+/** Number of poses/slots for a frame id (3, 4, or 6 for the bundled frames). */
+export function ldrPosesFor(raw: unknown): number {
+  return ldrLayoutFor(raw).slots.length;
+}
 
 export function generateRoomCode(): string {
   const bytes = new Uint8Array(LDR_CODE_LENGTH);
@@ -105,7 +129,8 @@ export function parseLdrMessage(raw: unknown): LdrMessage | null {
   switch (m.t) {
     case 'hello': {
       if (typeof m.name !== 'string') return null;
-      return { t: 'hello', name: cleanName(m.name) || 'Teman' };
+      const frameId = typeof m.frameId === 'string' && FRAME_MAP[m.frameId] ? m.frameId : undefined;
+      return { t: 'hello', name: cleanName(m.name) || 'Teman', ...(frameId ? { frameId } : {}) };
     }
     case 'pose': {
       if (typeof m.text !== 'string' || !m.text.trim()) return null;
@@ -119,10 +144,12 @@ export function parseLdrMessage(raw: unknown): LdrMessage | null {
     }
     case 'shoot': {
       const by = typeof m.by === 'string' ? cleanName(m.by) || 'Teman' : 'Teman';
-      return { t: 'shoot', by, poses: LDR_POSES, countdown: LDR_COUNTDOWN };
+      const frameId = resolveLdrFrameId(m.frameId);
+      // Pose count always follows the chosen frame; never trust a sender's count.
+      return { t: 'shoot', by, frameId, poses: ldrPosesFor(frameId), countdown: LDR_COUNTDOWN };
     }
     case 'photo': {
-      if (typeof m.index !== 'number' || !Number.isInteger(m.index) || m.index < 0 || m.index >= LDR_POSES) return null;
+      if (typeof m.index !== 'number' || !Number.isInteger(m.index) || m.index < 0 || m.index >= LDR_MAX_POSES) return null;
       if (typeof m.data !== 'string' || !m.data.startsWith('data:image/') || m.data.length > 4_000_000) return null;
       return { t: 'photo', index: m.index, data: m.data };
     }

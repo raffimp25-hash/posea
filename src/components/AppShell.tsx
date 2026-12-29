@@ -132,6 +132,12 @@ export function AppLayout({ variant }: { variant: 'flow' | 'plain' }) {
           <span>
             © {new Date().getFullYear()} {BRAND.name}
           </span>
+          <span className="app-footer-credit">
+            Dibuat oleh <strong>{BRAND.creator}</strong> ·{' '}
+            <a href={BRAND.creatorInstagramUrl} target="_blank" rel="noopener noreferrer">
+              @{BRAND.creatorInstagram}
+            </a>
+          </span>
           <span className="app-footer-local">
             <Lock aria-hidden="true" /> Diproses di perangkatmu
           </span>

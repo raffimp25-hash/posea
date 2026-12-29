@@ -1,16 +1,16 @@
 /**
- * "Sore di Jendela" — a small, original lo-fi loop synthesised on the device
- * with Web Audio. No audio files, no samples, no copyrighted melody: only a
- * warm four-chord progression, soft bass, mellow kick/hat/brush and a sparse
- * sine melody at 90 BPM.
+ * "Lo-fi Posea" — a small, original lo-fi loop synthesised on the device
+ * with Web Audio. No audio files, no samples, no existing song or melody: only
+ * a warm four-chord progression, soft bass, mellow kick/hat/brush and a sparse
+ * sine melody at 90 BPM. It belongs to Posea, not to any artist or release.
  *
  * The AudioContext is created lazily on the first play click (never on page
  * load), and stop() silences the master bus, disconnects every node and closes
  * the context so leaving the page never leaves sound running.
  */
 
-export const LO_FI_TITLE = 'Sore di Jendela';
-export const LO_FI_CREDIT = 'Posea Lo-fi · dibuat di perangkatmu';
+export const LO_FI_TITLE = 'Lo-fi Posea';
+export const LO_FI_CREDIT = 'Loop lo-fi orisinal · dibuat di perangkatmu';
 export const LO_FI_BPM = 90;
 
 type AudioContextCtor = new () => AudioContext;

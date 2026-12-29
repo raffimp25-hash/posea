@@ -853,3 +853,227 @@ body {
     display: none;
   }
 }
+
+/* ---------- Frame picker dialog + selected frame field (LDR, Bareng) ---------- */
+.frame-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(12px, 4vh, 36px) clamp(10px, 3vw, 28px);
+  background: rgba(20, 24, 29, 0.46);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  overflow-y: auto;
+}
+
+.frame-picker-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(1040px, 100%);
+  max-height: calc(100dvh - 2 * clamp(12px, 4vh, 36px));
+  padding: clamp(16px, 2.4vw, 26px);
+  border-radius: var(--radius-card);
+  background: rgba(247, 248, 250, 0.96);
+  box-shadow: 0 40px 80px -32px rgba(20, 24, 29, 0.55);
+  overflow: hidden;
+  animation: frame-picker-in 0.24s var(--ease-spring);
+}
+
+@keyframes frame-picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.frame-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.frame-picker-head h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 2.2vw, 1.8rem);
+  line-height: 1.1;
+}
+
+.frame-picker-desc {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+.frame-picker-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+
+.frame-picker-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.frame-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.frame-pick-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.frame-pick-head .field-hint {
+  margin: 0;
+}
+
+.frame-pick-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px dashed rgba(31, 36, 41, 0.28);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.46);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease);
+}
+
+.frame-pick-empty:hover {
+  background: rgba(255, 255, 255, 0.74);
+  border-color: rgba(31, 36, 41, 0.42);
+}
+
+.frame-pick-empty svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--accent-ink, #8b7451);
+}
+
+.frame-pick-empty span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.frame-pick-empty small {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.frame-pick-selected {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: var(--shadow-inset);
+  min-width: 0;
+}
+
+.frame-pick-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 102px;
+  padding: 5px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 10px 20px -14px rgba(31, 36, 41, 0.55);
+}
+
+.frame-pick-thumb canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.frame-pick-meta {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.frame-pick-meta strong {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 620;
+  line-height: 1.2;
+}
+
+.frame-pick-meta span {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.frame-pick-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #7c3833;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.frame-pick-error svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+@media (max-width: 640px) {
+  .frame-pick-thumb {
+    width: 62px;
+    height: 86px;
+  }
+  .frame-pick-selected {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-picker-dialog {
+    animation: none;
+  }
+}
