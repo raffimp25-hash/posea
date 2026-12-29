@@ -135,9 +135,9 @@ export interface FrameDef {
   slotRadius: number;
   /** Small default title used on the sample when the user has not typed one. */
   sampleTitle: string;
-  /** Path to the transparent-window PNG artwork overlay (under /public/frames/). */
+  /** Path to the transparent-window WebP artwork overlay (under /public/frames/). */
   overlaySrc?: string;
-  /** Intrinsic width / height aspect ratio of the PNG overlay. */
+  /** Intrinsic width / height aspect ratio of the WebP overlay. */
   overlayAspect?: number;
   /** Normalized (0..1) cutout slot boxes matching the transparent windows of overlaySrc. */
   overlaySlots?: Rect[];

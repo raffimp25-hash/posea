@@ -13,16 +13,16 @@ export interface LdrResultOptions {
   date?: Date;
 }
 
-export const LDR_RESULT_WIDTH = 1200;
+export const LDR_RESULT_WIDTH = 1500;
 
 const RESULT_SONG: SongInfo = { title: 'Lo-fi Posea', artist: 'Posea Studio' };
 
-/** Suggested download name, mirroring Result page conventions: posea-bilik-ldr-YYYYMMDD.png */
+/** Suggested download name, mirroring Result page conventions: posea-bilik-ldr-YYYYMMDD.webp */
 export function ldrResultFilename(date: Date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
-  return `posea-bilik-ldr-${y}${m}${d}.png`;
+  return `posea-bilik-ldr-${y}${m}${d}.webp`;
 }
 
 function loadPhoto(src: string | null | undefined): Promise<HTMLImageElement | null> {
@@ -112,6 +112,8 @@ async function makePairTile(
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.fillStyle = '#F7F4EE';
   ctx.fillRect(0, 0, w, h);
@@ -136,7 +138,7 @@ async function makePairTile(
   }
 
   try {
-    return canvas.toDataURL('image/jpeg', 0.9);
+    return canvas.toDataURL('image/webp', 0.93);
   } catch {
     return null;
   }

@@ -35,7 +35,15 @@ import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
 import { FramePickField } from '../components/FramePickField';
 import { celebrate } from '../lib/celebrate';
-import { canShareFiles, canvasToBlob, requestSaveTarget, saveWithTarget, shareFile } from '../features/export/exporters';
+import {
+  EXPORT_IMAGE_MIME,
+  EXPORT_IMAGE_QUALITY,
+  canShareFiles,
+  canvasToBlob,
+  requestSaveTarget,
+  saveWithTarget,
+  shareFile,
+} from '../features/export/exporters';
 import { MONO } from '../features/frames/draw-utils';
 import { FRAME_MAP, layoutForFrame } from '../features/frames/frames';
 import { composeLdrResult, ldrResultFilename } from '../features/ldr/compose';
@@ -1243,21 +1251,21 @@ export default function Ldr() {
     setBusy('png');
     setResultStatus(null);
     try {
-      const target = await requestSaveTarget(filename, 'Gambar PNG', 'image/png', '.png');
+      const target = await requestSaveTarget(filename, 'Gambar WebP HD', EXPORT_IMAGE_MIME, '.webp');
       if (target.kind === 'cancelled') {
-        setResultStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. PNG belum disimpan.' });
+        setResultStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. WebP belum disimpan.' });
         return;
       }
-      const blob = resultBlob ?? (await canvasToBlob(resultCanvas, 'image/png'));
+      const blob = resultBlob ?? (await canvasToBlob(resultCanvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY));
       await saveWithTarget(blob, filename, target);
       setResultStatus({
         tone: 'ok',
-        text: `PNG ${target.kind === 'picker' ? 'disimpan' : 'diunduh'} sebagai ${filename} (${resultCanvas.width}×${resultCanvas.height} px).`,
+        text: `WebP ${target.kind === 'picker' ? 'disimpan' : 'diunduh'} sebagai ${filename} (${resultCanvas.width}×${resultCanvas.height} px · ${Math.round(blob.size / 1024)} KB).`,
       });
       toast.success('Strip LDR tersimpan', { description: `${filename} · ${resultCanvas.width}×${resultCanvas.height} px` });
       celebrate({ origin: { x: 0.3, y: 0.55 }, strong: true });
     } catch (err) {
-      setResultStatus({ tone: 'error', text: err instanceof Error ? err.message : 'PNG gagal dibuat. Coba lagi.' });
+      setResultStatus({ tone: 'error', text: err instanceof Error ? err.message : 'WebP gagal dibuat. Coba lagi.' });
     } finally {
       if (aliveRef.current) setBusy(null);
     }
@@ -1270,12 +1278,12 @@ export default function Ldr() {
     setBusy('share');
     setResultStatus(null);
     try {
-      const file = new File([resultBlob], filename, { type: 'image/png' });
+      const file = new File([resultBlob], filename, { type: EXPORT_IMAGE_MIME });
       if (!canShareFiles(file)) {
         setShareSupported(false);
         setResultStatus({
           tone: 'info',
-          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh PNG lalu bagikan dari galeri perangkatmu.',
+          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh WebP lalu bagikan dari galeri perangkatmu.',
         });
         return;
       }
@@ -1380,11 +1388,11 @@ export default function Ldr() {
         setResultCanvas(canvas);
         setComposing(false);
         try {
-          const blob = await canvasToBlob(canvas, 'image/png');
+          const blob = await canvasToBlob(canvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
           if (cancelled) return;
           setResultBlob(blob);
           try {
-            const probe = new File([blob], ldrResultFilename(resultData.date), { type: 'image/png' });
+            const probe = new File([blob], ldrResultFilename(resultData.date), { type: EXPORT_IMAGE_MIME });
             setShareSupported(canShareFiles(probe));
           } catch {
             setShareSupported(false);
@@ -2292,7 +2300,7 @@ export default function Ldr() {
                     transition={springSnappy}
                   >
                     {busy === 'png' ? <span className="spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
-                    {busy === 'png' ? 'Menyimpan…' : 'Unduh PNG'}
+                    {busy === 'png' ? 'Menyimpan…' : 'Unduh WebP'}
                   </motion.button>
                   <button
                     type="button"
@@ -2315,7 +2323,7 @@ export default function Ldr() {
 
                 {!composing && resultBlob && !shareSupported && (
                   <p className="field-hint ldr-share-hint">
-                    Berbagi berkas belum didukung peramban ini. Unduh PNG lalu bagikan dari galeri perangkatmu.
+                    Berbagi berkas belum didukung peramban ini. Unduh WebP lalu bagikan dari galeri perangkatmu.
                   </p>
                 )}
               </div>

@@ -11,9 +11,9 @@ export type ExportBase = Omit<RenderOptions, 'width'> & {
 export const SHEET_WIDTH = 1200;
 export const SHEET_HEIGHT = 1800;
 
-/** Tall strips are exported at 1200px wide; wider layouts get 1600px. */
+/** Tall strips are exported at 1500px wide; wider layouts get 1800px (1:1 with HD WebP frames). */
 export function exportWidthFor(layout: AnyLayout): number {
-  return layout.height / layout.width > 1.8 ? 1200 : 1600;
+  return layout.height / layout.width > 1.8 ? 1500 : 1800;
 }
 
 /** MP4 widths: tall strips stay narrow, wider layouts get more pixels. */
@@ -28,12 +28,32 @@ export function renderFinal(base: ExportBase): Promise<HTMLCanvasElement> {
   return renderComposition({ ...base, width: exportWidthFor(base.layout) });
 }
 
-export function canvasToBlob(canvas: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
+export const EXPORT_IMAGE_MIME = 'image/webp';
+export const EXPORT_IMAGE_QUALITY = 0.94;
+
+export function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type = EXPORT_IMAGE_MIME,
+  quality: number | undefined = type === 'image/png' ? undefined : EXPORT_IMAGE_QUALITY,
+): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error('Peramban gagal membuat berkas gambar.'));
+        if (blob) {
+          resolve(blob);
+          return;
+        }
+        if (type === 'image/webp') {
+          canvas.toBlob(
+            (fallback) => {
+              if (fallback) resolve(fallback);
+              else reject(new Error('Peramban gagal membuat berkas gambar.'));
+            },
+            'image/png',
+          );
+          return;
+        }
+        reject(new Error('Peramban gagal membuat berkas gambar.'));
       },
       type,
       quality,
@@ -143,6 +163,8 @@ export function composeSheet(source: HTMLCanvasElement): HTMLCanvasElement {
   sheet.height = SHEET_HEIGHT;
   const ctx = sheet.getContext('2d');
   if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.fillStyle = '#F4F3EF';
   ctx.fillRect(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
@@ -198,9 +220,9 @@ export function composeSheet(source: HTMLCanvasElement): HTMLCanvasElement {
 }
 
 export async function buildSheetBlob(base: ExportBase): Promise<{ blob: Blob; count: number }> {
-  const source = await renderComposition({ ...base, width: 1080 });
+  const source = await renderComposition({ ...base, width: exportWidthFor(base.layout) });
   const sheet = composeSheet(source);
-  const blob = await canvasToBlob(sheet, 'image/png');
+  const blob = await canvasToBlob(sheet, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
   return { blob, count: 2 };
 }
 
@@ -364,6 +386,8 @@ async function renderVideoStep(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(rendered, 0, 0, rendered.width, rendered.height, 0, 0, width, height);
   return canvas;
 }
@@ -544,7 +568,7 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** Creates a small JPEG preview to keep in on-device history. */
+/** Creates a lightweight WebP preview to keep in on-device history. */
 export async function makeHistoryThumb(source: HTMLCanvasElement, maxWidth = 640): Promise<{ dataUrl: string; width: number; height: number }> {
   const scale = Math.min(1, maxWidth / source.width, 1100 / source.height);
   const c = document.createElement('canvas');
@@ -552,8 +576,10 @@ export async function makeHistoryThumb(source: HTMLCanvasElement, maxWidth = 640
   c.height = Math.max(1, Math.round(source.height * scale));
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#F7F8FA';
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(source, 0, 0, c.width, c.height);
-  return { dataUrl: c.toDataURL('image/jpeg', 0.84), width: c.width, height: c.height };
+  return { dataUrl: c.toDataURL('image/webp', 0.88), width: c.width, height: c.height };
 }

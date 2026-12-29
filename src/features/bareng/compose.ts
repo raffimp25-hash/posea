@@ -136,6 +136,8 @@ async function makePairTile(
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.fillStyle = '#F7F4EE';
   ctx.fillRect(0, 0, w, h);
@@ -160,7 +162,7 @@ async function makePairTile(
   }
 
   try {
-    return canvas.toDataURL('image/jpeg', 0.9);
+    return canvas.toDataURL('image/webp', 0.93);
   } catch {
     return null;
   }
@@ -497,6 +499,8 @@ export async function composeBareng(opts: ComposeBarengOptions): Promise<HTMLCan
   canvas.height = composition.height + CAPTION_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.drawImage(composition, 0, 0);
   drawCaptionStrip(ctx, composition.height, {

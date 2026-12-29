@@ -33,11 +33,11 @@ function fileToDataUrl(file: File): Promise<string> {
  * alpha threshold → connected components → area/aspect filter → top-left reading order.
  */
 export async function analyzeCustomFrame(file: File): Promise<CustomFrame> {
-  if (!file.type.includes('png')) {
-    throw new Error('Frame sendiri harus berupa PNG dengan latar transparan.');
+  if (!file.type.includes('png') && !file.type.includes('webp')) {
+    throw new Error('Frame sendiri harus berupa PNG atau WebP dengan latar transparan.');
   }
   if (file.size > 12 * 1024 * 1024) {
-    throw new Error('Ukuran PNG di atas 12 MB. Perkecil dulu supaya cepat dimuat.');
+    throw new Error('Ukuran berkas frame di atas 12 MB. Perkecil dulu supaya cepat dimuat.');
   }
   const { width: nw, height: nh, source } = await loadBitmap(file);
   if (nw < 200 || nh < 200) throw new Error('Ukuran PNG terlalu kecil. Gunakan minimal 200 piksel.');

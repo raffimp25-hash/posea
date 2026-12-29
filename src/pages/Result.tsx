@@ -23,6 +23,8 @@ import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
 import { celebrate } from '../lib/celebrate';
 import {
+  EXPORT_IMAGE_MIME,
+  EXPORT_IMAGE_QUALITY,
   SHEET_HEIGHT,
   SHEET_WIDTH,
   buildMp4,
@@ -202,7 +204,7 @@ export default function Result() {
 
         let blob: Blob | null = null;
         try {
-          blob = await canvasToBlob(canvas, 'image/png');
+          blob = await canvasToBlob(canvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
         } catch {
           blob = null;
         }
@@ -210,7 +212,7 @@ export default function Result() {
         if (blob) {
           setPngBlob(blob);
           try {
-            setShareSupported(canShareFiles(new File([blob], 'posea.png', { type: 'image/png' })));
+            setShareSupported(canShareFiles(new File([blob], 'posea.webp', { type: EXPORT_IMAGE_MIME })));
           } catch {
             setShareSupported(false);
           }
@@ -391,7 +393,7 @@ export default function Result() {
   const ensurePngBlob = async (): Promise<Blob> => {
     if (pngBlob) return pngBlob;
     if (!finalCanvas) throw new Error('Hasil belum selesai digambar. Tunggu sebentar lalu coba lagi.');
-    const blob = await canvasToBlob(finalCanvas, 'image/png');
+    const blob = await canvasToBlob(finalCanvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
     setPngBlob(blob);
     return blob;
   };
@@ -400,25 +402,25 @@ export default function Result() {
 
   const downloadPng = async () => {
     if (busy || !finalCanvas) return;
-    const filename = `${fileName}.png`;
+    const filename = `${fileName}.webp`;
     setBusy('png');
     setStatus(null);
     try {
-      const target = await requestSaveTarget(filename, 'Gambar PNG', 'image/png', '.png');
+      const target = await requestSaveTarget(filename, 'Gambar WebP HD', EXPORT_IMAGE_MIME, '.webp');
       if (target.kind === 'cancelled') {
-        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. PNG belum disimpan.' });
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. WebP belum disimpan.' });
         return;
       }
       const blob = await ensurePngBlob();
       await saveWithTarget(blob, filename, target);
       setStatus({
         tone: 'ok',
-        text: `PNG ${savedVerb(target.kind)} sebagai ${filename} (${finalCanvas.width}×${finalCanvas.height} px).`,
+        text: `WebP HD ${savedVerb(target.kind)} sebagai ${filename} (${finalCanvas.width}×${finalCanvas.height} px · ${Math.round(blob.size / 1024)} KB).`,
       });
-      toast.success(target.kind === 'picker' ? 'PNG disimpan' : 'PNG diunduh', { description: filename });
+      toast.success(target.kind === 'picker' ? 'WebP HD disimpan' : 'WebP HD diunduh', { description: filename });
       celebrate({ origin: { x: 0.28, y: 0.6 } });
     } catch (err) {
-      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'PNG gagal dibuat. Coba lagi.' });
+      setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'WebP gagal dibuat. Coba lagi.' });
     } finally {
       setBusy(null);
     }
@@ -426,11 +428,11 @@ export default function Result() {
 
   const downloadSheet = async () => {
     if (busy) return;
-    const filename = `${fileName}-4x6.png`;
+    const filename = `${fileName}-4x6.webp`;
     setBusy('sheet');
     setStatus(null);
     try {
-      const target = await requestSaveTarget(filename, 'Lembar cetak 4×6', 'image/png', '.png');
+      const target = await requestSaveTarget(filename, 'Lembar cetak 4×6 WebP', EXPORT_IMAGE_MIME, '.webp');
       if (target.kind === 'cancelled') {
         setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Lembar 4×6 belum disimpan.' });
         return;
@@ -546,11 +548,11 @@ export default function Result() {
     setStatus(null);
     try {
       const blob = await ensurePngBlob();
-      const file = new File([blob], `${fileName}.png`, { type: 'image/png' });
+      const file = new File([blob], `${fileName}.webp`, { type: EXPORT_IMAGE_MIME });
       if (!canShareFiles(file)) {
         setStatus({
           tone: 'info',
-          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh PNG lalu bagikan dari galeri perangkatmu.',
+          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh WebP lalu bagikan dari galeri perangkatmu.',
         });
         return;
       }
@@ -713,12 +715,12 @@ export default function Result() {
                 spellCheck={false}
               />
               <span className="filename-ext mono" aria-hidden="true">
-                .png
+                .webp
               </span>
             </div>
             <p className="field-hint">
-              Dipakai untuk semua unduhan: <span className="mono">{fileName}.png</span>,{' '}
-              <span className="mono">{fileName}-4x6.png</span>, dan <span className="mono">{fileName}.mp4</span>. Spasi
+              Dipakai untuk semua unduhan: <span className="mono">{fileName}.webp</span>,{' '}
+              <span className="mono">{fileName}-4x6.webp</span>, dan <span className="mono">{fileName}.mp4</span>. Spasi
               dan simbol diganti tanda hubung.
             </p>
           </div>
@@ -734,10 +736,10 @@ export default function Result() {
               transition={springSnappy}
             >
               {busy === 'png' ? <span className="spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
-              {busy === 'png' ? 'Menyiapkan PNG…' : 'Unduh PNG'}
+              {busy === 'png' ? 'Menyiapkan WebP…' : 'Unduh WebP HD'}
             </motion.button>
             <span className="result-spec mono">
-              PNG · {exportW}×{exportH} px
+              WebP HD · {exportW}×{exportH} px
             </span>
           </div>
 
@@ -902,7 +904,7 @@ export default function Result() {
               </button>
             ) : (
               <p className="field-hint result-share-note">
-                <Share2 aria-hidden="true" /> Berbagi langsung belum didukung peramban ini. Unduh PNG lalu bagikan dari
+                <Share2 aria-hidden="true" /> Berbagi langsung belum didukung peramban ini. Unduh WebP lalu bagikan dari
                 galeri perangkatmu.
               </p>
             )}

@@ -56,7 +56,7 @@ function makeOverlayFrame(spec: OverlaySpec): FrameDef {
     palettes: ALL_PALETTES,
     slotRadius: 0,
     sampleTitle: spec.sampleTitle ?? spec.name,
-    overlaySrc: `${BASE}frames/${spec.id}.png`,
+    overlaySrc: `${BASE}frames/${spec.id}.webp`,
     overlayAspect: spec.aspect,
     overlaySlots: spec.slots,
     back(a) {

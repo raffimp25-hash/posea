@@ -103,6 +103,8 @@ export function drawVideoCover(
     sy = Math.max(0, (vh - sh) * (opts.focusY ?? 0.42));
   }
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   if (opts.mirror) {
     ctx.translate(targetW, 0);
     ctx.scale(-1, 1);
@@ -627,6 +629,8 @@ export async function composeNewspaper(input: NewspaperInput): Promise<HTMLCanva
   const masthead = (input.masthead ?? MASTHEAD).trim().toUpperCase() || MASTHEAD;
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.scale(2, 2); // draw in design units; the canvas is 2× for crisp export
   const designW = width / 2;
   const designH = height / 2;

@@ -22,7 +22,16 @@ import { EASE_OUT, springSnappy } from '../components/Motion';
 import { CompositionCanvas } from '../components/CompositionCanvas';
 import { FramePickField } from '../components/FramePickField';
 import { celebrate } from '../lib/celebrate';
-import { canShareFiles, canvasToBlob, requestSaveTarget, safeFilename, saveWithTarget, shareFile } from '../features/export/exporters';
+import {
+  EXPORT_IMAGE_MIME,
+  EXPORT_IMAGE_QUALITY,
+  canShareFiles,
+  canvasToBlob,
+  requestSaveTarget,
+  safeFilename,
+  saveWithTarget,
+  shareFile,
+} from '../features/export/exporters';
 import { imageFileToDataUrl } from '../features/media/files';
 import { formatDateLong } from '../features/frames/engine';
 import { DEFAULT_FRAME_ID, FRAME_MAP, layoutForFrame } from '../features/frames/frames';
@@ -607,7 +616,7 @@ function HostFlow() {
                 3
               </span>
               <span>
-                <strong>Teman membalas.</strong> Ia menyusun foto bareng dalam frame pilihanmu, mengunduh PNG, lalu
+                <strong>Teman membalas.</strong> Ia menyusun foto bareng dalam frame pilihanmu, mengunduh WebP, lalu
                 mengirim tautan balasan untukmu.
               </span>
             </li>
@@ -669,7 +678,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
   }, []);
 
   const filename = useMemo(
-    () => `${safeFilename(`posea-bareng-${barengFileStamp(data.date)}`, 'posea-bareng')}.png`,
+    () => `${safeFilename(`posea-bareng-${barengFileStamp(data.date)}`, 'posea-bareng')}.webp`,
     [data.date],
   );
   const resultFrame = FRAME_MAP[resolveBarengFrameId(data.frameId)];
@@ -699,16 +708,16 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
         setCanvas(next);
         setRendering(false);
         try {
-          const blob = await canvasToBlob(next, 'image/png');
+          const blob = await canvasToBlob(next, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
           if (cancelled) return;
           setPngBlob(blob);
           try {
-            setShareSupported(canShareFiles(new File([blob], 'posea-bareng.png', { type: 'image/png' })));
+            setShareSupported(canShareFiles(new File([blob], 'posea-bareng.webp', { type: EXPORT_IMAGE_MIME })));
           } catch {
             setShareSupported(false);
           }
         } catch {
-          // PNG blob will be created on demand when the person downloads or shares.
+          // WebP blob will be created on demand when the person downloads or shares.
         }
       } catch (err) {
         if (cancelled) return;
@@ -805,7 +814,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
       } catch {
         if (cancelled) return;
         setReplyError(
-          'Tautan balasan gagal disusun di peramban ini. Kartu posnya tetap bisa kamu unduh sebagai PNG dan kirim manual.',
+          'Tautan balasan gagal disusun di peramban ini. Kartu posnya tetap bisa kamu unduh sebagai WebP dan kirim manual.',
         );
       } finally {
         if (!cancelled) setReplyBusy(false);
@@ -820,7 +829,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
   const ensurePngBlob = async (): Promise<Blob> => {
     if (pngBlob) return pngBlob;
     if (!canvas) throw new Error('Kartu pos belum selesai digambar. Tunggu sebentar lalu coba lagi.');
-    const blob = await canvasToBlob(canvas, 'image/png');
+    const blob = await canvasToBlob(canvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
     setPngBlob(blob);
     return blob;
   };
@@ -830,9 +839,9 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
     setBusy('png');
     setStatus(null);
     try {
-      const target = await requestSaveTarget(filename, 'Gambar PNG', 'image/png', '.png');
+      const target = await requestSaveTarget(filename, 'Gambar WebP HD', EXPORT_IMAGE_MIME, '.webp');
       if (target.kind === 'cancelled') {
-        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. PNG belum disimpan.' });
+        setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. WebP belum disimpan.' });
         return;
       }
       const blob = await ensurePngBlob();
@@ -841,13 +850,13 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
       if (!aliveRef.current) return;
       setStatus({
         tone: 'ok',
-        text: `PNG ${verb} sebagai ${filename} (${canvas.width}×${canvas.height} px).`,
+        text: `WebP ${verb} sebagai ${filename} (${canvas.width}×${canvas.height} px · ${Math.round(blob.size / 1024)} KB).`,
       });
       toast.success('Kartu pos tersimpan', { description: `${filename} · ${canvas.width}×${canvas.height} px` });
       celebrate({ origin: { x: 0.3, y: 0.55 } });
     } catch (err) {
       if (aliveRef.current) {
-        setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'PNG gagal dibuat. Coba lagi.' });
+        setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'WebP gagal dibuat. Coba lagi.' });
       }
     } finally {
       if (aliveRef.current) setBusy(null);
@@ -860,11 +869,11 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
     setStatus(null);
     try {
       const blob = await ensurePngBlob();
-      const file = new File([blob], filename, { type: 'image/png' });
+      const file = new File([blob], filename, { type: EXPORT_IMAGE_MIME });
       if (!canShareFiles(file)) {
         setStatus({
           tone: 'info',
-          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh PNG lalu bagikan dari galeri perangkatmu.',
+          text: 'Peramban ini belum mendukung berbagi berkas langsung. Unduh WebP lalu bagikan dari galeri perangkatmu.',
         });
         return;
       }
@@ -959,8 +968,8 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
           <h2>{mode === 'reply' ? 'Foto bareng kalian sudah jadi.' : 'Foto bareng kalian siap.'}</h2>
           <p>
             {mode === 'reply'
-              ? `Balasan dari ${data.guestName} sudah tersusun dalam frame ${resultFrame.name} di perangkat ini. Unduh PNG-nya atau bagikan langsung dari sini.`
-              : `Kartu pos dari ${data.hostName} dan ${data.guestName} dalam frame ${resultFrame.name} sudah tersusun. Unduh PNG-nya, lalu kirim balasan ke ${data.hostName} supaya ia juga punya hasilnya.`}
+              ? `Balasan dari ${data.guestName} sudah tersusun dalam frame ${resultFrame.name} di perangkat ini. Unduh WebP-nya atau bagikan langsung dari sini.`
+              : `Kartu pos dari ${data.hostName} dan ${data.guestName} dalam frame ${resultFrame.name} sudah tersusun. Unduh WebP-nya, lalu kirim balasan ke ${data.hostName} supaya ia juga punya hasilnya.`}
           </p>
         </div>
 
@@ -975,7 +984,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
             transition={springSnappy}
           >
             {busy === 'png' ? <span className="spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
-            {busy === 'png' ? 'Menyiapkan PNG…' : 'Unduh PNG'}
+            {busy === 'png' ? 'Menyiapkan WebP…' : 'Unduh WebP'}
           </motion.button>
           {shareSupported && (
             <button
@@ -989,7 +998,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
             </button>
           )}
           <span className="bareng-spec mono">
-            PNG · {canvas ? `${canvas.width}×${canvas.height} px` : 'ukuran mengikuti frame'} · {filename}
+            WebP · {canvas ? `${canvas.width}×${canvas.height} px` : 'ukuran mengikuti frame'} · {filename}
           </span>
         </div>
 
@@ -999,7 +1008,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
 
         {!shareSupported && (
           <p className="bareng-note">
-            <Share2 aria-hidden="true" /> Berbagi langsung belum didukung peramban ini. Unduh PNG lalu bagikan dari galeri
+            <Share2 aria-hidden="true" /> Berbagi langsung belum didukung peramban ini. Unduh WebP lalu bagikan dari galeri
             perangkatmu.
           </p>
         )}
@@ -1015,7 +1024,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
               </h3>
               <p className="bareng-lead">
                 Kirim tautan ini ke {data.hostName}. Saat dibuka, {data.hostName} langsung melihat hasil lengkapnya dan
-                bisa mengunduh PNG. Tautan balasan membawa kedua foto, jadi ukurannya bisa cukup panjang.
+                bisa mengunduh WebP. Tautan balasan membawa kedua foto, jadi ukurannya bisa cukup panjang.
               </p>
 
               {replyBusy && (
@@ -1056,7 +1065,7 @@ function BarengResult({ mode, data, onOwn }: BarengResultProps) {
                     <p className="status-note" role="status">
                       <Info aria-hidden="true" /> Tautan balasan ini cukup panjang (±{formatCount(replyUrl.length)}{' '}
                       karakter), jadi sebagian aplikasi chat mungkin memotongnya. Minta {data.hostName} membuka tautan
-                      utuh lewat peramban — atau cukup kirim PNG-nya kalau lebih praktis.
+                      utuh lewat peramban — atau cukup kirim WebP-nya kalau lebih praktis.
                     </p>
                   ) : (
                     replyCompacted && (
@@ -1416,7 +1425,7 @@ export default function Bareng() {
               Ada <em>balasan untukmu.</em>
             </h1>
             <p>
-              Temanmu sudah menyusun foto barengnya. Lihat hasilnya di bawah, lalu unduh atau bagikan PNG-nya. Semua
+              Temanmu sudah menyusun foto barengnya. Lihat hasilnya di bawah, lalu unduh atau bagikan WebP-nya. Semua
               masih di perangkatmu.
             </p>
           </>

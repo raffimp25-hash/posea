@@ -15,6 +15,7 @@ import Landing from './pages/Landing';
 import Ldr from './pages/Ldr';
 import { Privacy, Terms } from './pages/Legal';
 import NotFound from './pages/NotFound';
+import Poster from './pages/Poster';
 import Result from './pages/Result';
 import Review from './pages/Review';
 import Setup from './pages/Setup';
@@ -86,6 +87,9 @@ export default function App() {
             </Route>
             <Route path="/masukan" element={<AppLayout variant="plain" />}>
               <Route index element={<Feedback />} />
+            </Route>
+            <Route path="/poster" element={<AppLayout variant="plain" />}>
+              <Route index element={<Poster />} />
             </Route>
             <Route path="/privasi" element={<AppLayout variant="plain" />}>
               <Route index element={<Privacy />} />

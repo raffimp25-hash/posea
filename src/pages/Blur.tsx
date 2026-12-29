@@ -36,6 +36,8 @@ import { usePageTitle } from '../components/Logo';
 import { EASE_OUT, springSnappy } from '../components/Motion';
 import { celebrate } from '../lib/celebrate';
 import {
+  EXPORT_IMAGE_MIME,
+  EXPORT_IMAGE_QUALITY,
   canvasToBlob,
   canShareFiles,
   requestSaveTarget,
@@ -759,7 +761,7 @@ export default function Blur() {
         date: new Date(createdAt),
       });
       if (!alive()) return;
-      const blob = await canvasToBlob(canvas, 'image/png');
+      const blob = await canvasToBlob(canvas, EXPORT_IMAGE_MIME, EXPORT_IMAGE_QUALITY);
       if (!alive()) return;
       const url = URL.createObjectURL(blob);
       dropResultUrl();
@@ -985,7 +987,7 @@ export default function Blur() {
     if (!result || result.kind !== 'photo') return '';
     const stamp = fileDateStamp(new Date(result.createdAt));
     const shape = result.orientation === 'portrait' ? 'potret' : 'landscape';
-    return `${safeFilename(fileName, 'posea-foto-kita-blur')}-${shape}-${stamp}.png`;
+    return `${safeFilename(fileName, 'posea-foto-kita-blur')}-${shape}-${stamp}.webp`;
   }, [result, fileName]);
 
   const videoName = useMemo(() => {
@@ -998,7 +1000,7 @@ export default function Blur() {
     try {
       if (result.kind === 'photo') {
         if (!photoName) return null;
-        return new File([result.blob], photoName, { type: 'image/png' });
+        return new File([result.blob], photoName, { type: EXPORT_IMAGE_MIME });
       }
       if (!videoName) return null;
       return new File([result.blob], videoName, { type: result.mime || 'video/webm' });
@@ -1015,19 +1017,19 @@ export default function Blur() {
     setShareNote(null);
     setSaving(true);
     try {
-      const target = await requestSaveTarget(photoName, 'Gambar PNG', 'image/png', '.png');
+      const target = await requestSaveTarget(photoName, 'Gambar WebP HD', EXPORT_IMAGE_MIME, '.webp');
       if (target.kind === 'cancelled') {
         if (mountedRef.current) setResultNote({ tone: 'info', text: 'Penyimpanan dibatalkan.' });
         return;
       }
       await saveWithTarget(result.blob, photoName, target);
       if (mountedRef.current) {
-        setResultNote({ tone: 'ok', text: `PNG disimpan sebagai ${photoName}.` });
+        setResultNote({ tone: 'ok', text: `WebP disimpan sebagai ${photoName}.` });
         toast.success('Edisi blur tersimpan', { description: photoName });
         celebrate({ origin: { x: 0.3, y: 0.55 } });
       }
     } catch {
-      if (mountedRef.current) setResultNote({ tone: 'error', text: 'PNG gagal disimpan. Coba lagi.' });
+      if (mountedRef.current) setResultNote({ tone: 'error', text: 'WebP gagal disimpan. Coba lagi.' });
     } finally {
       if (mountedRef.current) setSaving(false);
     }
@@ -1454,7 +1456,7 @@ export default function Blur() {
                   disabled={saving}
                 >
                   {saving ? <span className="spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
-                  {result.kind === 'photo' ? 'Unduh PNG' : 'Unduh video'}
+                  {result.kind === 'photo' ? 'Unduh WebP' : 'Unduh video'}
                 </button>
                 {shareSupported && (
                   <button

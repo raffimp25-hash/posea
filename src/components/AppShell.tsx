@@ -88,6 +88,9 @@ export function AppLayout({ variant }: { variant: 'flow' | 'plain' }) {
               <Link to="/apps" className="nav-link">
                 Aplikasi
               </Link>
+              <Link to="/poster" className="nav-link">
+                Poster
+              </Link>
               {location.pathname !== '/masukan' && (
                 <Link to="/masukan" className="nav-link nav-link-quiet">
                   Masukan
@@ -142,6 +145,7 @@ export function AppLayout({ variant }: { variant: 'flow' | 'plain' }) {
             <Lock aria-hidden="true" /> Diproses di perangkatmu
           </span>
           <span className="app-footer-links">
+            <Link to="/poster">Poster</Link>
             <Link to="/privasi">Privasi</Link>
             <Link to="/syarat">Syarat</Link>
             <Link to="/masukan">Masukan</Link>

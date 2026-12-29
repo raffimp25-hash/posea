@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
 import {
@@ -310,7 +310,7 @@ function Hero() {
           </motion.h1>
           <motion.p className="hero-lead" variants={fadeUp}>
             Pilih dari {FRAME_COUNT_WORDS} frame photostrip asli dengan jendela transparan, jepret berurutan, lalu simpan
-            PNG, lembar 4×6, atau video MP4. Semua diproses langsung di perambanmu.
+            WebP HD, lembar 4×6, atau video MP4. Semua diproses langsung di perambanmu.
           </motion.p>
           <motion.div className="hero-actions" variants={fadeUp}>
             <Link to="/setup" className="btn btn-primary btn-lg">
@@ -493,11 +493,11 @@ function StepsSection() {
             </span>
             <div className="step-copy">
               <h3>Hias, lalu simpan sesuai kebutuhan.</h3>
-              <p>Tempel stiker dan teks, lalu unduh PNG resolusi tinggi, lembar cetak 4×6, atau video MP4.</p>
+              <p>Tempel stiker dan teks, lalu unduh WebP resolusi tinggi yang tetap ringan, lembar cetak 4×6, atau video MP4.</p>
             </div>
             <div className="step-visual step-files clay-sm" aria-hidden="true">
               <span className="file-pill">
-                <Download /> PNG · 1600 px
+                <Download /> WebP · 1800 px
               </span>
               <span className="file-pill">
                 <Printer /> 4×6 · 1200×1800
@@ -1220,7 +1220,7 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
   },
   {
     q: 'Apakah hasilnya siap dicetak?',
-    a: 'Siap. Lembar 4×6 berukuran tepat 1200×1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10×15 cm tanpa skala tambahan. PNG utama berukuran 1600 piksel (1200 piksel untuk strip tinggi), dan video MP4 30 fps dibuat langsung di peramban.',
+    a: 'Siap. Lembar 4×6 berukuran tepat 1200×1800 piksel berisi dua salinan dengan garis potong di tengah, cocok dicetak pada kertas foto 10×15 cm tanpa skala tambahan. Unduhan utama WebP HD berukuran 1800 piksel (1500 piksel untuk strip tinggi) yang tajam sekaligus ringan, dan video MP4 30 fps dibuat langsung di peramban.',
   },
 ];
 
@@ -1433,6 +1433,9 @@ function AppsSection() {
             <Link to="/apps" className="link-quiet">
               Buka halaman aplikasi &amp; riwayat <ArrowRight aria-hidden="true" />
             </Link>
+            <Link to="/poster" className="link-quiet">
+              Lihat &amp; unduh poster resmi <ArrowRight aria-hidden="true" />
+            </Link>
           </div>
           {installMsg && (
             <p className="status-note" role="status">
@@ -1507,6 +1510,9 @@ function ClosingCta() {
               <Link to="/shoot?mode=galeri" className="btn btn-ghost-light btn-lg">
                 Pakai foto galeri
               </Link>
+              <Link to="/poster" className="btn btn-ghost-light btn-lg">
+                Lihat poster resmi
+              </Link>
             </div>
           </div>
           <div className="cta-art" aria-hidden="true">
@@ -1567,6 +1573,11 @@ function SiteFooter() {
               <li>
                 <Link className="footer-link" to="/apps">
                   Aplikasi &amp; riwayat
+                </Link>
+              </li>
+              <li>
+                <Link className="footer-link" to="/poster">
+                  Poster promosi
                 </Link>
               </li>
             </ul>

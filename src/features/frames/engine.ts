@@ -251,6 +251,8 @@ async function drawPhotoInSlot(
     ctx.restore();
     return;
   }
+  tctx.imageSmoothingEnabled = true;
+  tctx.imageSmoothingQuality = 'high';
   drawCover(tctx, img, dw, dh, 0.4, zoom, panX, panY);
   if (hasPixelEffect(filter)) applyFilter(tctx, filter);
   ctx.drawImage(tmp, slot.x, slot.y, slot.w, slot.h);
@@ -425,6 +427,8 @@ export async function renderComposition(opts: RenderOptions): Promise<HTMLCanvas
   const drawTitle = realFrame ? title : opts.title.trim() || 'Posea';
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.scale(u, u);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -474,7 +478,7 @@ export async function renderComposition(opts: RenderOptions): Promise<HTMLCanvas
     await drawPhotoInSlot(ctx, u, layout.slots[i], realFrame?.slotRadius ?? 0, images[i], filter, palette.ink, z, px, py);
   }
 
-  // Front decoration, built-in cutout PNG overlay, or uploaded custom PNG overlay.
+  // Front decoration, built-in cutout WebP overlay, or uploaded custom PNG overlay.
   if (isCustom && opts.customFrame) {
     try {
       const overlay = await loadImage(opts.customFrame.dataUrl);
@@ -578,6 +582,8 @@ export async function renderFilterPreview(filterId: string, size = 84): Promise<
   c.height = h * 2;
   const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) return '';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   drawCover(ctx, img, c.width, c.height, 0.32);
   const f = FILTER_MAP[filterId];
   if (f) applyFilter(ctx, f);

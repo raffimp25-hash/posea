@@ -7,12 +7,12 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'logo-posea.png', 'icons/apple-touch-icon.png', 'demo/*.jpg', 'stickers/*.svg', 'frames/*.png'],
+      includeAssets: ['favicon.png', 'logo-posea.png', 'icons/apple-touch-icon.png', 'demo/*.jpg', 'stickers/*.svg', 'frames/*.webp'],
       manifest: {
         name: 'Posea',
         short_name: 'Posea',
         description:
-          'Photobooth online dengan frame editorial, kamera multi-pose, editor, dan ekspor PNG, 4×6, serta MP4. Semua diproses di perangkatmu.',
+          'Photobooth online dengan frame editorial, kamera multi-pose, editor, dan ekspor WebP HD, 4×6, serta MP4. Semua diproses di perangkatmu.',
         lang: 'id',
         start_url: './',
         scope: './',
