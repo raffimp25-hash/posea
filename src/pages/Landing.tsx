@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Blend,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
   Monitor,
   Plus,
   Printer,
+  RefreshCw,
   ScanFace,
   ShieldCheck,
   Smartphone,
@@ -31,6 +33,7 @@ import {
 } from 'lucide-react';
 import { BRAND } from '../config/brand';
 import { CompositionCanvas, useInView, useRenderedCanvas, type CompositionBase } from '../components/CompositionCanvas';
+import DriftWall from '../components/DriftWall';
 import { LiquidGlassLensOverlay } from '../components/LiquidGlassWebGL';
 import { Logo, usePageTitle } from '../components/Logo';
 import {
@@ -45,9 +48,11 @@ import {
   springSoft,
   staggerParent,
 } from '../components/Motion';
+import { formatFrameShape, useFrameWallItems } from '../features/frames/framePreviewCache';
 import { CATEGORIES, DEFAULT_FRAME_ID, FRAMES, FRAME_MAP, layoutForFrame } from '../features/frames/frames';
 import { LAYOUTS } from '../features/frames/layouts';
-import type { FrameCategory, SongInfo } from '../features/frames/types';
+import { PALETTES } from '../features/frames/palettes';
+import type { FrameCategory, PaletteId, SongInfo } from '../features/frames/types';
 import { FILTERS } from '../features/frames/filters';
 import { createTemplatePng } from '../features/frames/custom';
 import { useSession } from '../store/session';
@@ -202,7 +207,7 @@ function SiteHeader() {
               Aplikasi &amp; riwayat
             </Link>
             <Link to="/setup" className="btn btn-primary btn-sm">
-              Mulai foto
+              <Camera aria-hidden="true" /> Mulai foto
             </Link>
             <button
               ref={burgerRef}
@@ -260,7 +265,7 @@ function SiteHeader() {
           </nav>
           <div className="mobile-sheet-foot wrap">
             <Link to="/setup" className="btn btn-primary btn-lg" onClick={() => setOpen(false)}>
-              Mulai foto <ArrowRight aria-hidden="true" />
+              <Camera aria-hidden="true" /> Mulai foto
             </Link>
             <Link to="/shoot?mode=galeri" className="btn btn-secondary btn-lg" onClick={() => setOpen(false)}>
               Pakai foto galeri
@@ -277,14 +282,20 @@ function SiteHeader() {
 /* Hero                                                                */
 /* ------------------------------------------------------------------ */
 function Hero() {
-  const main = useMemo(
-    () => DEMO_FRAME_FOR('nct-chrome', 'putih', { filterId: 'hangat', demoOffset: 0 }),
-    [],
-  );
-  const side = useMemo(
+  const [fanOpen, setFanOpen] = useState(false);
+  const leftStrip = useMemo(
     () => DEMO_FRAME_FOR('denim-hearts', 'rose', { filterId: 'lembut', demoOffset: 2 }),
     [],
   );
+  const centerStrip = useMemo(
+    () => DEMO_FRAME_FOR('nct-chrome', 'putih', { filterId: 'hangat', demoOffset: 0 }),
+    [],
+  );
+  const rightStrip = useMemo(
+    () => DEMO_FRAME_FOR('floral-sixteen', 'champagne', { filterId: 'hangat', demoOffset: 4 }),
+    [],
+  );
+  const fanTransition = { type: 'spring' as const, stiffness: 300, damping: 24, mass: 0.85 };
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="wrap hero-grid">
@@ -303,7 +314,7 @@ function Hero() {
           </motion.p>
           <motion.div className="hero-actions" variants={fadeUp}>
             <Link to="/setup" className="btn btn-primary btn-lg">
-              Mulai foto <ArrowRight aria-hidden="true" />
+              <Camera aria-hidden="true" /> Mulai foto
             </Link>
             <Link to="/shoot?mode=galeri" className="btn btn-secondary btn-lg">
               Pakai foto galeri
@@ -328,30 +339,49 @@ function Hero() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.7, ease: EASE_OUT, delay: 0.12 }}
         >
-          <div className="hero-stage">
+          <div
+            className={`hero-stage${fanOpen ? ' is-fanned' : ''}`}
+            onPointerEnter={() => setFanOpen(true)}
+            onPointerLeave={() => setFanOpen(false)}
+          >
             <motion.div
-              className="hero-main clay"
-              whileHover={{ y: -4, rotate: -0.4 }}
-              transition={springSoft}
+              className="hero-strip hero-strip--left clay"
+              style={{ transformOrigin: '50% 96%' }}
+              animate={fanOpen ? { x: -42, y: 2, rotate: -25, scale: 1.01 } : { x: -16, y: -2, rotate: -14, scale: 0.985 }}
+              transition={fanTransition}
+            >
+              <CompositionCanvas
+                options={leftStrip}
+                width={320}
+                lazy={false}
+                label="Contoh hasil: strip Denim Hearts dengan tiga foto demo"
+              />
+            </motion.div>
+            <motion.div
+              className="hero-strip hero-strip--center clay"
+              style={{ transformOrigin: '50% 96%' }}
+              animate={fanOpen ? { x: 0, y: -30, rotate: 0, scale: 1.04 } : { x: 0, y: 0, rotate: 0, scale: 1 }}
+              transition={fanTransition}
             >
               <LiquidGlassLensOverlay />
               <CompositionCanvas
-                options={main}
-                width={760}
+                options={centerStrip}
+                width={360}
                 lazy={false}
                 label="Contoh hasil: strip NCT Chrome dengan empat foto demo"
               />
             </motion.div>
             <motion.div
-              className="hero-side clay"
-              whileHover={{ y: -5, rotate: 1 }}
-              transition={springSoft}
+              className="hero-strip hero-strip--right clay"
+              style={{ transformOrigin: '50% 96%' }}
+              animate={fanOpen ? { x: 42, y: 2, rotate: 25, scale: 1.01 } : { x: 16, y: -2, rotate: 14, scale: 0.985 }}
+              transition={fanTransition}
             >
               <CompositionCanvas
-                options={side}
-                width={340}
+                options={rightStrip}
+                width={320}
                 lazy={false}
-                label="Contoh hasil: strip Denim Hearts dengan tiga foto demo"
+                label="Contoh hasil: strip Floral Sixteen dengan empat foto demo"
               />
             </motion.div>
             <motion.div
@@ -386,8 +416,8 @@ function Hero() {
             <span>frame asli</span>
           </motion.li>
           <motion.li variants={fadeUp}>
-            <strong>3 &amp; 4</strong>
-            <span>pose strip</span>
+            <strong>3, 4 &amp; 6</strong>
+            <span>pose strip &amp; kotak</span>
           </motion.li>
           <motion.li variants={fadeUp}>
             <strong>{FILTERS.length}</strong>
@@ -437,7 +467,7 @@ function StepsSection() {
             </span>
             <div className="step-copy">
               <h3>Pilih bingkai dan suasana.</h3>
-              <p>{FRAME_COUNT_WORDS_CAP} frame strip 3 &amp; 4 pose, lima warna latar, dan {FILTERS.length} filter. Pratinjau berubah seketika.</p>
+              <p>{FRAME_COUNT_WORDS_CAP} frame strip &amp; kotak (3, 4 &amp; 6 pose), lima warna latar, dan {FILTERS.length} filter. Pratinjau berubah seketika.</p>
             </div>
             <div className="step-visual clay-sm" aria-hidden="true">
               <CompositionCanvas options={stepFrame} width={240} label="Contoh frame Denim Arch" />
@@ -486,14 +516,77 @@ function StepsSection() {
 /* ------------------------------------------------------------------ */
 /* Koleksi frame                                                       */
 /* ------------------------------------------------------------------ */
+type LandingShapeFilter = 'all' | 'strip3' | 'strip4' | 'grid4' | 'grid6';
+
+const LANDING_SHAPES: { id: LandingShapeFilter; label: string }[] = [
+  { id: 'all', label: 'Semua bentuk' },
+  { id: 'strip3', label: 'Strip 3' },
+  { id: 'strip4', label: 'Strip 4' },
+  { id: 'grid4', label: 'Kotak 2×2' },
+  { id: 'grid6', label: 'Kotak 6' },
+];
+
 function GallerySection() {
   const [category, setCategory] = useState<FrameCategory | 'semua'>('semua');
-  const setFrame = useSession((s) => s.setFrame);
-  const navigate = useNavigate();
-  const list = useMemo(() => (category === 'semua' ? FRAMES : FRAMES.filter((f) => f.category === category)), [category]);
+  const [shapeFilter, setShapeFilter] = useState<LandingShapeFilter>('all');
+  const [wallCols, setWallCols] = useState<number>(() => {
+    if (typeof window === 'undefined') return 5;
+    if (window.innerWidth < 640) return 3;
+    if (window.innerWidth < 1040) return 4;
+    return 5;
+  });
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [inspectedPalette, setInspectedPalette] = useState<PaletteId>('putih');
+  const [demoOffset, setDemoOffset] = useState(0);
 
-  const useFrame = (id: string) => {
+  const setFrame = useSession((s) => s.setFrame);
+  const setPalette = useSession((s) => s.setPalette);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const updateCols = () => {
+      if (window.innerWidth < 640) setWallCols(3);
+      else if (window.innerWidth < 1040) setWallCols(4);
+      else setWallCols(5);
+    };
+    window.addEventListener('resize', updateCols, { passive: true });
+    return () => window.removeEventListener('resize', updateCols);
+  }, []);
+
+  useEffect(() => {
+    if (!inspectedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectedId]);
+
+  const scopedFrames = useMemo(
+    () => (shapeFilter === 'all' ? FRAMES : FRAMES.filter((f) => f.primaryLayout === shapeFilter)),
+    [shapeFilter],
+  );
+
+  const list = useMemo(
+    () => (category === 'semua' ? scopedFrames : scopedFrames.filter((f) => f.category === category)),
+    [category, scopedFrames],
+  );
+
+  const wallItems = useFrameWallItems(list, 'putih', 'original');
+  const inspectedFrame = useMemo(() => (inspectedId ? FRAME_MAP[inspectedId] ?? null : null), [inspectedId]);
+
+  const openInspector = (id: string) => {
+    const f = FRAME_MAP[id];
+    if (!f) return;
+    setInspectedPalette(f.palettes[0] ?? 'putih');
+    setDemoOffset(Math.max(0, FRAMES.indexOf(f)));
+    setInspectedId(id);
+  };
+
+  const useFrame = (id: string, pal?: PaletteId) => {
     setFrame(id);
+    if (pal) setPalette(pal);
+    setInspectedId(null);
     navigate('/setup');
   };
 
@@ -507,86 +600,212 @@ function GallerySection() {
             </h2>
             <p className="section-lead">
               Setiap bingkai memakai karya asli dengan jendela foto berlubang transparan — mulai dari krom Y2K, denim Korea,
-              kolase pop, sampai langit malam. Saring menurut suasana, lalu pilih satu untuk langsung memakainya.
+              kolase pop, sampai langit malam. Arahkan kursor untuk mengangkat frame, lalu klik untuk melihat pratinjau penuh.
             </p>
           </div>
-          <div className="fb-cats" role="group" aria-label="Saring frame menurut kategori">
-            {CATEGORIES.map((c) => {
-              const active = category === c.id;
-              const count =
-                c.id === 'semua' ? FRAMES.length : FRAMES.filter((f) => f.category === c.id).length;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="fb-cat-btn"
-                  aria-pressed={active}
-                  onClick={() => setCategory(c.id)}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="landing-cat-pill"
-                      className="fb-cat-pill"
-                      transition={springSnappy}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>{c.label}</span>
-                  <span className="fb-cat-count">{count}</span>
-                </button>
-              );
-            })}
+          <div className="frames-toolbar">
+            <div className="frames-cat-tabs" role="group" aria-label="Saring frame menurut kategori">
+              {CATEGORIES.map((c) => {
+                const active = category === c.id;
+                const count =
+                  c.id === 'semua' ? scopedFrames.length : scopedFrames.filter((f) => f.category === c.id).length;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="frames-tab"
+                    aria-pressed={active}
+                    onClick={() => setCategory(c.id)}
+                  >
+                    <span>{c.label}</span>
+                    <span className="frames-tab-count">{count}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="landing-cat-line"
+                        className="frames-tab-line"
+                        transition={springSnappy}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="frames-shape-tabs" role="group" aria-label="Saring frame menurut bentuk">
+              {LANDING_SHAPES.map((s) => {
+                const active = shapeFilter === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="frames-shape-tab"
+                    aria-pressed={active}
+                    onClick={() => setShapeFilter(s.id)}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="landing-shape-pill"
+                        className="frames-shape-active"
+                        transition={springSnappy}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
+      </div>
 
-        <motion.ul
-          key={category}
-          className="frame-grid"
-          variants={staggerParent(0.035)}
-          initial="hidden"
-          animate="show"
-        >
-          {list.map((frame) => {
-            return (
-              <motion.li key={frame.id} className="frame-cell" variants={fadeUp}>
-                <motion.button
-                  type="button"
-                  className="frame-tile clay-sm"
-                  onClick={() => useFrame(frame.id)}
-                  aria-label={`Pakai frame ${frame.name} — ${frame.categoryLabel}, ${frame.blurb}`}
-                  whileHover={{ y: -5 }}
-                  whileTap={{ y: -1, scale: 0.985 }}
-                  transition={springGlass}
-                >
-                  <span className="frame-tile-art">
-                    <CompositionCanvas
-                      options={DEMO_FRAME_FOR(frame.id, frame.palettes[0], { demoOffset: FRAMES.indexOf(frame) })}
-                      width={360}
-                      label={`Contoh frame ${frame.name}`}
-                    />
-                  </span>
-                  <span className="frame-tile-meta">
-                    <span className="frame-tile-name">{frame.name}</span>
-                    <span className="frame-tile-sub">
-                      {frame.categoryLabel} · {frame.poses} foto
-                    </span>
-                  </span>
-                  <span className="frame-tile-go" aria-hidden="true">
-                    Pakai frame <ArrowUpRight />
-                  </span>
-                </motion.button>
-              </motion.li>
-            );
-          })}
-        </motion.ul>
+      <div className="drift-wall-stage">
+        {list.length > 0 ? (
+          <DriftWall
+            items={wallItems}
+            columns={wallCols}
+            tileWidth={wallCols <= 3 ? 136 : 172}
+            tileHeight={wallCols <= 3 ? 232 : 290}
+            gap={20}
+            radius={18}
+            tilt={13}
+            turn={-11}
+            perspective={1250}
+            depth={90}
+            speed={36}
+            direction="up"
+            variance={0.44}
+            parallax={0.55}
+            lift={68}
+            fade={0.45}
+            dim={0.92}
+            overlayColor="transparent"
+            overlayOpacity={0}
+            theme="light"
+            imageFit="contain"
+            showCaptionOnHover
+            ariaLabel="Dinding 3D koleksi frame Posea"
+            onSelect={(item) => {
+              if (item.id) openInspector(item.id);
+            }}
+          />
+        ) : (
+          <div className="drift-wall-empty">
+            <p>Belum ada frame untuk kombinasi bentuk dan kategori ini.</p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setShapeFilter('all');
+                setCategory('semua');
+              }}
+            >
+              Tampilkan semua {FRAMES.length} frame
+            </button>
+          </div>
+        )}
+      </div>
 
+      <div className="wrap">
         <div className="frames-foot">
-          <p>Punya PNG sendiri? Unggah di studio; lubang transparannya dideteksi otomatis.</p>
+          <p>
+            Menampilkan {list.length} frame · Arahkan kursor untuk mengangkat, klik untuk pratinjau penuh. Punya PNG
+            sendiri? Unggah di studio.
+          </p>
           <Link to="/setup" className="link-quiet">
             Buka studio <ArrowRight aria-hidden="true" />
           </Link>
         </div>
       </div>
+
+      <AnimatePresence>
+        {inspectedFrame && (
+          <motion.div
+            className="frame-modal-backdrop"
+            role="presentation"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setInspectedId(null)}
+          >
+            <motion.div
+              className="frame-modal clay"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="frame-modal-title"
+              initial={{ opacity: 0, y: 18, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.97 }}
+              transition={springGlass}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="icon-btn frame-modal-close"
+                aria-label="Tutup pratinjau frame"
+                onClick={() => setInspectedId(null)}
+              >
+                <X aria-hidden="true" />
+              </button>
+              <div className="frame-modal-art clay-inset">
+                <CompositionCanvas
+                  options={DEMO_FRAME_FOR(inspectedFrame.id, inspectedPalette, { demoOffset })}
+                  width={440}
+                  lazy={false}
+                  label={`Pratinjau lengkap frame ${inspectedFrame.name}`}
+                />
+              </div>
+              <div className="frame-modal-body">
+                <p className="frame-modal-meta">
+                  {inspectedFrame.categoryLabel} · {formatFrameShape(inspectedFrame)} · {inspectedFrame.poses} pose
+                </p>
+                <h3 id="frame-modal-title">{inspectedFrame.name}</h3>
+                <p className="frame-modal-blurb">{inspectedFrame.blurb}</p>
+                <div className="frame-modal-palettes">
+                  <span className="frame-modal-label">Warna kertas</span>
+                  <div className="frame-modal-swatches" role="group" aria-label="Pilih warna kertas pratinjau">
+                    {inspectedFrame.palettes.map((pid) => {
+                      const pal = PALETTES[pid];
+                      const active = inspectedPalette === pid;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          className={`frame-modal-swatch${active ? ' is-active' : ''}`}
+                          aria-pressed={active}
+                          aria-label={pal.name}
+                          onClick={() => setInspectedPalette(pid)}
+                          title={pal.name}
+                          style={{ background: pal.swatch[0] }}
+                        >
+                          {active && <Check aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="frame-modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    onClick={() => useFrame(inspectedFrame.id, inspectedPalette)}
+                  >
+                    Pakai frame ini <ArrowRight aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setDemoOffset((d) => (d + 1) % 6)}
+                  >
+                    <RefreshCw aria-hidden="true" /> Model demo
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
@@ -1283,7 +1502,7 @@ function ClosingCta() {
             </p>
             <div className="cta-actions">
               <Link to="/setup" className="btn btn-on-dark btn-lg">
-                Mulai foto <ArrowRight aria-hidden="true" />
+                <Camera aria-hidden="true" /> Mulai foto
               </Link>
               <Link to="/shoot?mode=galeri" className="btn btn-ghost-light btn-lg">
                 Pakai foto galeri

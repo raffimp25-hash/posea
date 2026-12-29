@@ -139,6 +139,7 @@ export function CompositionCanvas({ options, width, label, className, lazy = tru
         inViewRef(node);
       }}
       className={className ?? 'canvas-frame'}
+      style={{ aspectRatio: `${options.layout.width} / ${options.layout.height}` }}
       role="img"
       aria-label={error ? `Pratinjau gagal dimuat: ${error}` : label}
     />

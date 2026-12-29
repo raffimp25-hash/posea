@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Camera,
   Check,
   CloudDownload,
   Download,
@@ -315,7 +316,7 @@ export default function Apps() {
             <h3>Belum ada riwayat</h3>
             <p>Setiap kali kamu membuka halaman Hasil, pratinjau kecilnya tersimpan otomatis di sini.</p>
             <Link to="/setup" className="btn btn-secondary">
-              Mulai foto
+              <Camera aria-hidden="true" /> Mulai foto
             </Link>
           </div>
         ) : (

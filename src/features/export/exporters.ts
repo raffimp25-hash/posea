@@ -228,11 +228,101 @@ function abortError(): Error {
   return err;
 }
 
+const LIVE_MOTION_FRAMES = 14;
+const LIVE_MOTION_DELAY_MS = 92;
+const LIVE_HOLD_MS = 620;
+
+export interface LivePreviewFrame {
+  canvas: HTMLCanvasElement;
+  delayMs: number;
+}
+
+function liveStepRenderParams(
+  base: ExportBase,
+  step: number,
+  poses: number,
+): {
+  isFinalFreeze: boolean;
+  photosForStep: string[];
+  slotZoom: number;
+  slotPanX: number;
+  slotPanY: number;
+} {
+  const isFinalFreeze = step === LIVE_MOTION_FRAMES;
+  if (isFinalFreeze) {
+    return {
+      isFinalFreeze: true,
+      photosForStep: Array.from({ length: poses }, (_, i) => base.photos?.[i] ?? ''),
+      slotZoom: 1,
+      slotPanX: 0,
+      slotPanY: 0,
+    };
+  }
+  const rawClips = base.liveClips ?? [];
+  const progress = step / LIVE_MOTION_FRAMES;
+  const ease = 1 - (1 - progress) * (1 - progress) * (1 - progress);
+  let anyMissingClip = false;
+  const photosForStep = Array.from({ length: poses }, (_, i) => {
+    const clip = rawClips[i];
+    if (clip && clip.length > 0) {
+      const clipIdx = Math.min(clip.length - 1, Math.floor((step / LIVE_MOTION_FRAMES) * clip.length));
+      return clip[clipIdx] || base.photos?.[i] || '';
+    }
+    anyMissingClip = true;
+    return base.photos?.[i] ?? '';
+  });
+  if (anyMissingClip) {
+    return {
+      isFinalFreeze: false,
+      photosForStep,
+      slotZoom: 1 + (1 - ease) * 0.09,
+      slotPanX: (1 - ease) * 0.14,
+      slotPanY: -(1 - ease) * 0.08,
+    };
+  }
+  return {
+    isFinalFreeze: false,
+    photosForStep,
+    slotZoom: 1,
+    slotPanX: 0,
+    slotPanY: 0,
+  };
+}
+
+/**
+ * Renders a lightweight sequence of canvases for instant real-time Foto Live
+ * stage playback on the Result screen, matching the exported GIF timing.
+ */
+export async function renderLivePreviewFrames(
+  base: ExportBase,
+  previewWidth = 380,
+  signal?: AbortSignal,
+): Promise<LivePreviewFrame[]> {
+  const poses = base.layout.slots.length;
+  const stepCount = LIVE_MOTION_FRAMES + 1;
+  const frames: LivePreviewFrame[] = [];
+  for (let s = 0; s < stepCount; s++) {
+    if (signal?.aborted) throw abortError();
+    const p = liveStepRenderParams(base, s, poses);
+    const canvas = await renderComposition({
+      ...base,
+      photos: p.photosForStep,
+      width: previewWidth,
+      selectedLayerId: null,
+      slotZoom: p.slotZoom,
+      slotPanX: p.slotPanX,
+      slotPanY: p.slotPanY,
+    });
+    frames.push({ canvas, delayMs: p.isFinalFreeze ? LIVE_HOLD_MS : LIVE_MOTION_DELAY_MS });
+  }
+  return frames;
+}
+
 /**
  * Renders animated GIFs in two styles:
  * - 'live' (default): plays pre-shutter Live Photo motion in every slot (or subtle
  *   ease-out settle motion when photos came from the gallery) before locking onto the
- *   crisp final photo frame for ~1.35s, just like iOS Live Photo / Korean photobooths.
+ *   crisp final photo frame, just like iOS Live Photo / Korean photobooths.
  * - 'slideshow': cycles each pose across the frame with soft cross-fade transitions.
  */
 export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise<GifResult> {
@@ -248,60 +338,30 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
   let holdMs = poses <= 3 ? 1050 : poses <= 4 ? 880 : 720;
 
   if (style === 'live') {
-    const MOTION_FRAMES = 8;
-    const MOTION_DELAY = 115;
-    holdMs = 1350;
+    holdMs = LIVE_HOLD_MS;
     const rawClips = base.liveClips ?? [];
     usedCameraLive = rawClips.some((c) => Array.isArray(c) && c.length > 0);
-    const stepCount = MOTION_FRAMES + 1;
-    totalSteps = stepCount * 2 + 1;
+    const stepCount = LIVE_MOTION_FRAMES + 1;
+    totalSteps = stepCount * 2;
 
     for (let s = 0; s < stepCount; s++) {
       if (signal?.aborted) throw abortError();
-      const isFinalFreeze = s === stepCount - 1;
-      let photosForStep: string[];
-      let slotZoom = 1;
-      let slotPanX = 0;
-      let slotPanY = 0;
-
-      if (isFinalFreeze) {
-        photosForStep = Array.from({ length: poses }, (_, i) => base.photos?.[i] ?? '');
-      } else {
-        const progress = s / MOTION_FRAMES;
-        const ease = 1 - (1 - progress) * (1 - progress) * (1 - progress);
-        let anyMissingClip = false;
-        photosForStep = Array.from({ length: poses }, (_, i) => {
-          const clip = rawClips[i];
-          if (clip && clip.length > 0) {
-            const clipIdx = Math.min(clip.length - 1, Math.floor((s / MOTION_FRAMES) * clip.length));
-            return clip[clipIdx] || base.photos?.[i] || '';
-          }
-          anyMissingClip = true;
-          return base.photos?.[i] ?? '';
-        });
-        if (anyMissingClip) {
-          // Gallery / partial live slots gently glide from 1.09× down to crisp 1.00× settle.
-          slotZoom = 1 + (1 - ease) * 0.085;
-          slotPanX = (1 - ease) * 0.14;
-          slotPanY = -(1 - ease) * 0.08;
-        }
-      }
-
+      const p = liveStepRenderParams(base, s, poses);
       const canvas = await renderComposition({
         ...base,
-        photos: photosForStep,
+        photos: p.photosForStep,
         width,
         selectedLayerId: null,
-        slotZoom,
-        slotPanX,
-        slotPanY,
+        slotZoom: p.slotZoom,
+        slotPanX: p.slotPanX,
+        slotPanY: p.slotPanY,
       });
       if (signal?.aborted) throw abortError();
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) throw new Error('Kanvas tidak didukung peramban ini.');
       const data = ctx.getImageData(0, 0, width, height).data;
       buffers.push(data.buffer as ArrayBuffer);
-      delays.push(isFinalFreeze ? holdMs : MOTION_DELAY);
+      delays.push(p.isFinalFreeze ? LIVE_HOLD_MS : LIVE_MOTION_DELAY_MS);
       onProgress?.(s + 1, totalSteps);
     }
   } else {
@@ -385,7 +445,7 @@ export async function buildGif(base: ExportBase, opts: GifOptions = {}): Promise
           buffers,
           delays,
           paletteIndex: buffers.length - 1,
-          loopCrossfadeMs: 90,
+          loopCrossfadeMs: 0,
         },
         buffers,
       );

@@ -429,10 +429,22 @@ export default function Blur() {
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
         throw new DOMException('getUserMedia tidak tersedia', 'NotSupportedError');
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false,
+        });
+      } catch (firstErr) {
+        if (
+          firstErr instanceof DOMException &&
+          (firstErr.name === 'OverconstrainedError' || firstErr.name === 'NotFoundError')
+        ) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } else {
+          throw firstErr;
+        }
+      }
       if (!mountedRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;

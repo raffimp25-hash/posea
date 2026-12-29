@@ -292,18 +292,19 @@ export default function Shoot() {
     };
   }, [stopCamera, closeFaceTracker]);
 
-  // Keep the live stream attached to the <video> whenever it is mounted.
+  // Keep the live stream attached to the <video> whenever camera enters 'live'.
   useEffect(() => {
     if (camera !== 'live') return;
     const v = videoRef.current;
     const stream = streamRef.current;
     if (!v || !stream) return;
     if (v.srcObject !== stream) v.srcObject = stream;
+    if (v.readyState >= 2 && v.videoWidth > 0) setVideoReady(true);
     if (v.paused) {
       const p = v.play();
       if (p) p.catch(() => undefined);
     }
-  });
+  }, [camera]);
 
   useEffect(() => {
     mirrorRef.current = mirror;
@@ -462,10 +463,22 @@ export default function Shoot() {
           'Peramban ini tidak menyediakan akses kamera. Coba buka lewat Chrome, Edge, atau Safari versi terbaru, atau pakai kamera bawaan lewat tombol di bawah.',
         );
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false,
+        });
+      } catch (firstErr) {
+        if (
+          firstErr instanceof DOMException &&
+          (firstErr.name === 'OverconstrainedError' || firstErr.name === 'NotFoundError')
+        ) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } else {
+          throw firstErr;
+        }
+      }
       if (!mountedRef.current || req !== startReqRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
@@ -562,13 +575,13 @@ export default function Shoot() {
             const frameUrl = captureWithFaceEffect(
               video,
               mirrorRef.current,
-              600,
+              480,
               effectRef.current,
               landmarksRef.current,
-              0.72,
+              0.78,
             );
             burst.push(frameUrl);
-            if (burst.length > 8) burst.shift();
+            if (burst.length > 15) burst.shift();
           } catch {
             // Best-effort Live burst; never interrupt countdown or shutter.
           }
@@ -584,7 +597,7 @@ export default function Shoot() {
             if (soundRef.current) playCountdownTick();
             if (liveRef.current && c <= 2 && burstTimer === null) {
               captureBurstFrame();
-              burstTimer = window.setInterval(captureBurstFrame, 190);
+              burstTimer = window.setInterval(captureBurstFrame, 110);
             }
             const ok = await sleepUnlessAborted(1000);
             if (!ok) {
@@ -631,7 +644,16 @@ export default function Shoot() {
         await wait(140);
         if (!mountedRef.current) return;
 
-        const shotClip = liveRef.current ? burst : [];
+        let shotClip: string[] = [];
+        if (liveRef.current) {
+          let finalThumb = dataUrl;
+          try {
+            finalThumb = captureWithFaceEffect(video, mirrorRef.current, 480, activeEffect, landmarks, 0.82);
+          } catch {
+            finalThumb = dataUrl;
+          }
+          shotClip = [...burst.slice(-15), finalThumb];
+        }
         if (singleMode && replaceIndex !== null) {
           replacePhoto(replaceIndex, dataUrl, shotClip);
           finished = true;
@@ -1015,6 +1037,8 @@ export default function Shoot() {
                     muted
                     autoPlay
                     aria-label="Pratinjau kamera"
+                    onLoadedData={() => setVideoReady(true)}
+                    onCanPlay={() => setVideoReady(true)}
                     onPlaying={() => setVideoReady(true)}
                   />
                   {effect !== 'none' && (

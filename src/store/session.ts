@@ -152,7 +152,7 @@ export const useSession = create<SessionState>((set, get) => ({
     set((state) => {
       if (index < 0 || index >= 8) return state;
       const liveClips = [...state.liveClips];
-      liveClips[index] = frames.slice(0, 12);
+      liveClips[index] = frames.slice(0, 16);
       return { liveClips };
     }),
 
@@ -161,7 +161,7 @@ export const useSession = create<SessionState>((set, get) => ({
       const photos = [...state.photos];
       photos[index] = dataUrl;
       const liveClips = [...state.liveClips];
-      liveClips[index] = clip ? clip.slice(0, 12) : [];
+      liveClips[index] = clip ? clip.slice(0, 16) : [];
       return { photos, liveClips };
     }),
 

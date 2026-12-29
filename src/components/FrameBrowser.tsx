@@ -1,8 +1,10 @@
 import { useId, useMemo, useState, type PointerEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Grid2X2, Layers, Search, X } from 'lucide-react';
 import { CompositionCanvas } from './CompositionCanvas';
+import DriftWall from './DriftWall';
 import { springGlass, springSnappy } from './Motion';
+import { useFrameWallItems } from '../features/frames/framePreviewCache';
 import { CATEGORIES, FRAMES, layoutForFrame } from '../features/frames/frames';
 import { PALETTES } from '../features/frames/palettes';
 import type { FrameCategory, LayoutId, PaletteId, SongInfo } from '../features/frames/types';
@@ -19,6 +21,7 @@ interface FrameBrowserProps {
 }
 
 export type FrameShapeFilter = 'all' | 'strip3' | 'strip4' | 'grid4' | 'grid6';
+type BrowserViewMode = 'grid' | 'wall';
 
 const SHAPE_NAMES: Record<Exclude<FrameShapeFilter, 'all'>, string> = {
   strip3: 'Strip 3',
@@ -38,6 +41,7 @@ export function FrameBrowser({
   const [shapeFilter, setShapeFilter] = useState<FrameShapeFilter>('all');
   const [category, setCategory] = useState<FrameCategory | 'semua'>('semua');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<BrowserViewMode>('grid');
 
   const shapeCounts = useMemo(
     () => ({
@@ -74,6 +78,8 @@ export function FrameBrowser({
       );
     });
   }, [category, query, scopedFrames]);
+
+  const wallItems = useFrameWallItems(viewMode === 'wall' ? filtered : [], paletteId, filterId);
 
   const resetFilters = () => {
     setQuery('');
@@ -123,6 +129,42 @@ export function FrameBrowser({
               </button>
             )}
           </div>
+          {!compact && (
+            <div className="segmented fb-view-switch" role="group" aria-label="Tampilan daftar frame">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+                title="Tampilan galeri kartu"
+              >
+                {viewMode === 'grid' && (
+                  <motion.span
+                    layoutId={`fb-view-${uid}`}
+                    className="lg-seg-thumb"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <Grid2X2 aria-hidden="true" /> Galeri
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'wall'}
+                onClick={() => setViewMode('wall')}
+                title="Tampilan Dinding 3D bergulir"
+              >
+                {viewMode === 'wall' && (
+                  <motion.span
+                    layoutId={`fb-view-${uid}`}
+                    className="lg-seg-thumb"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <Layers aria-hidden="true" /> Dinding 3D
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="fb-layout-row" role="group" aria-label="Saring frame menurut bentuk dan jumlah pose">
@@ -196,6 +238,40 @@ export function FrameBrowser({
           <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
             Tampilkan semua frame
           </button>
+        </div>
+      ) : viewMode === 'wall' && !compact ? (
+        <div className="fb-wall-stage">
+          <DriftWall
+            items={wallItems}
+            columns={4}
+            tileWidth={138}
+            tileHeight={224}
+            gap={14}
+            radius={14}
+            tilt={14}
+            turn={-12}
+            perspective={1100}
+            depth={90}
+            speed={34}
+            direction="up"
+            variance={0.42}
+            parallax={0.5}
+            lift={54}
+            fade={0.45}
+            dim={0.9}
+            overlayColor="transparent"
+            overlayOpacity={0}
+            theme="light"
+            imageFit="contain"
+            showCaptionOnHover
+            selectedId={selectedFrameId}
+            ariaLabel="Dinding 3D pilihan frame Posea"
+            onSelect={(item) => {
+              const found = filtered.find((f) => f.id === item.id);
+              if (found) onSelectFrame(found.id, found.primaryLayout);
+            }}
+          />
+          <p className="fb-wall-hint">Arahkan kursor untuk mengangkat frame, klik untuk langsung memakai di pratinjau.</p>
         </div>
       ) : (
         <div

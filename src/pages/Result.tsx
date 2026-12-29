@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import {
   ArrowLeft,
   Check,
+  CircleDot,
   Download,
   Film,
   ImagePlus,
@@ -31,12 +32,14 @@ import {
   exportWidthFor,
   makeHistoryThumb,
   renderFinal,
+  renderLivePreviewFrames,
   requestSaveTarget,
   safeFilename,
   saveWithTarget,
   shareFile,
   type ExportBase,
   type GifStyle,
+  type LivePreviewFrame,
 } from '../features/export/exporters';
 import { DEFAULT_FRAME_ID, FRAMES, FRAME_MAP } from '../features/frames/frames';
 import { saveHistory } from '../features/history/db';
@@ -163,7 +166,12 @@ export default function Result() {
   const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
   const [historyNote, setHistoryNote] = useState<string | null>(null);
 
+  const [stageMode, setStageMode] = useState<'still' | 'live'>(() => (hasCameraLive ? 'live' : 'still'));
+  const [liveFrames, setLiveFrames] = useState<LivePreviewFrame[] | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+
   const hostRef = useRef<HTMLDivElement>(null);
+  const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const gifAbortRef = useRef<AbortController | null>(null);
   const gifUrlRef = useRef<string | null>(null);
 
@@ -274,6 +282,60 @@ export default function Result() {
       if (finalCanvas.parentElement === host) host.removeChild(finalCanvas);
     };
   }, [finalCanvas, frameName]);
+
+  // Clear cached Live stage frames whenever the artwork inputs change.
+  useEffect(() => {
+    setLiveFrames(null);
+  }, [base]);
+
+  // Build lightweight ~11fps Foto Live frames when Live stage mode is selected.
+  useEffect(() => {
+    if (!canRender || stageMode !== 'live' || liveFrames) return;
+    const controller = new AbortController();
+    setLiveLoading(true);
+    renderLivePreviewFrames(base, 400, controller.signal)
+      .then((frames) => {
+        if (!controller.signal.aborted) {
+          setLiveFrames(frames);
+          setLiveLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLiveLoading(false);
+      });
+    return () => controller.abort();
+  }, [base, canRender, liveFrames, stageMode]);
+
+  // Loop the Foto Live preview sequence smoothly inside the stage canvas.
+  useEffect(() => {
+    if (stageMode !== 'live' || !liveFrames || liveFrames.length === 0) return;
+    const target = liveCanvasRef.current;
+    if (!target) return;
+    let idx = 0;
+    let timer = 0;
+    let cancelled = false;
+
+    const paint = () => {
+      if (cancelled) return;
+      const item = liveFrames[idx];
+      const src = item.canvas;
+      if (target.width !== src.width) target.width = src.width;
+      if (target.height !== src.height) target.height = src.height;
+      const ctx = target.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, target.width, target.height);
+        ctx.drawImage(src, 0, 0);
+      }
+      idx = (idx + 1) % liveFrames.length;
+      timer = window.setTimeout(paint, item.delayMs);
+    };
+    paint();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [liveFrames, stageMode]);
 
   if (photos.length === 0) {
     return (
@@ -396,7 +458,7 @@ export default function Result() {
         setStatus({ tone: 'info', text: 'Penyimpanan dibatalkan. Belum ada GIF yang dibuat.' });
         return;
       }
-      setGifProgress({ done: 0, total: gifStyle === 'live' ? 19 : poses * 4 });
+      setGifProgress({ done: 0, total: gifStyle === 'live' ? 30 : poses * 4 });
       const result = await buildGif(base, {
         style: gifStyle,
         signal: controller.signal,
@@ -519,9 +581,15 @@ export default function Result() {
             <div className="clay result-frame">
               <LiquidGlassLensOverlay />
               <div className="result-tray clay-inset">
-                {rendering && (
+                {stageMode === 'live' && (
+                  <span className="result-live-chip mono" aria-hidden="true">
+                    <CircleDot aria-hidden="true" /> LIVE
+                  </span>
+                )}
+                {((stageMode === 'still' && rendering) || (stageMode === 'live' && liveLoading)) && (
                   <div className="result-loading" role="status">
-                    <span className="spinner" aria-hidden="true" /> Menggambar hasil resolusi penuh…
+                    <span className="spinner" aria-hidden="true" />{' '}
+                    {stageMode === 'live' ? 'Menyiapkan pratinjau Foto Live…' : 'Menggambar hasil resolusi penuh…'}
                   </div>
                 )}
                 {renderError && (
@@ -533,7 +601,55 @@ export default function Result() {
                     </button>
                   </div>
                 )}
-                <div ref={hostRef} className={`result-canvas-host${finalCanvas ? ' is-ready' : ''}`} />
+                <div
+                  ref={hostRef}
+                  className={`result-canvas-host${finalCanvas && stageMode === 'still' ? ' is-ready' : ''}`}
+                  hidden={stageMode === 'live' && !!liveFrames}
+                />
+                {stageMode === 'live' && liveFrames && (
+                  <div className="result-canvas-host is-ready">
+                    <canvas
+                      ref={liveCanvasRef}
+                      className="result-canvas"
+                      role="img"
+                      aria-label={`Pratinjau Foto Live bergerak untuk ${frameName}`}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="result-stage-toggle">
+              <div className="segmented" role="group" aria-label="Mode pratinjau hasil">
+                <button
+                  type="button"
+                  aria-pressed={stageMode === 'still'}
+                  onClick={() => setStageMode('still')}
+                >
+                  {stageMode === 'still' && (
+                    <motion.span
+                      layoutId="result-stage-pill"
+                      className="lg-seg-thumb"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
+                  Foto Statis
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stageMode === 'live'}
+                  onClick={() => setStageMode('live')}
+                >
+                  {stageMode === 'live' && (
+                    <motion.span
+                      layoutId="result-stage-pill"
+                      className="lg-seg-thumb"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <CircleDot aria-hidden="true" /> Foto Live
+                </button>
               </div>
             </div>
             <div className="result-stage-links">
